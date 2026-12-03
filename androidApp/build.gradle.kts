@@ -7,7 +7,7 @@ plugins {
 }
 
 // A release build is given its version as -PappVersionName=1.2.3; without it, a build takes the version being worked on.
-val appVersionName = providers.gradleProperty("appVersionName").getOrElse("0.3.0")
+val appVersionName = providers.gradleProperty("appVersionName").getOrElse("0.4.0")
 
 // 1.2.3 -> 10203. Must only ever grow, or Android refuses the update.
 fun versionCodeOf(versionName: String): Int {
