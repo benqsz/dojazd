@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -52,8 +53,9 @@ sealed interface Live<out T> {
 
 /**
  * Delays, vehicle positions and service alerts, read straight from the city's
- * GTFS-RT feeds. A feed is fetched only while some screen collects it, and
- * stops a few seconds after the last one goes away; nothing runs in the background.
+ * GTFS-RT feeds. A feed is fetched only while something collects it, and
+ * stops a few seconds after the last collector goes away. That is a screen,
+ * or a widget on the home screen taking one look at the delays (see [tripsNow]).
  */
 class LiveRepository(
     private val scope: CoroutineScope,
@@ -63,11 +65,18 @@ class LiveRepository(
     private val feeds = HashMap<String, Flow<Live<Any?>>>()
 
     /** False when the user switched live data off, or the whole app offline. */
-    val enabled: Flow<Boolean> = settings.data.map { it.live && !it.offline }.distinctUntilChanged()
+    val enabled: Flow<Boolean> = settings.data.map { it.liveWanted }.distinctUntilChanged()
 
     /** Delays and cancellations of trips. */
     fun trips(city: CityConfig): Flow<Live<LiveTrips>> =
         feed(FetchKind.TRIP_UPDATES, city.realtime?.tripUpdates, TRIPS_INTERVAL_MILLIS) { LiveTrips(it.tripUpdates) }
+
+    /**
+     * What [trips] says this moment, for a widget, which no screen keeps the
+     * feed running for: one fetch, or what a screen that is open fetched last.
+     * [Live.Off] when live data is off, and nothing is fetched then.
+     */
+    suspend fun tripsNow(city: CityConfig): Live<LiveTrips> = trips(city).first()
 
     fun vehicles(city: CityConfig): Flow<Live<List<VehiclePosition>>> =
         feed(FetchKind.VEHICLES, city.realtime?.vehiclePositions, VEHICLES_INTERVAL_MILLIS) { it.vehicles }

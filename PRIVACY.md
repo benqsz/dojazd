@@ -7,7 +7,8 @@ Dojazd has no account, no server of its own, no analytics and no crash reporting
 The app downloads public files straight from the transit operator of the chosen city:
 
 - the timetable, when it is first set up and when it is checked for a newer one,
-- delays, vehicle positions and service alerts, only while a screen that shows them is open.
+- delays, vehicle positions and service alerts, only while a screen that shows them is open,
+- delays for a widget, if you have put one on the home screen: about every quarter of an hour, and when you choose its stop, tap its refresh button or switch live data on. The widget shows the timetable alone when live data is switched off in the settings.
 
 These are the same whole-city files for everyone, so a request does not say which stop, line or journey you looked at. As with any connection, the operator's server sees your IP address, the time of the request and the name and version of the app. The operator's own privacy policy applies to that.
 
@@ -20,6 +21,7 @@ Nothing else is sent anywhere. The map, the address search and the journey plann
 - **Favourite places** (such as home and work), until you delete them. They are written to a file outside the app only if you export them or choose a backup file yourself.
 - **Recent journeys and recent searches**, a few of each. You can clear them, or switch history off, under Settings › History. The position of "My location" is not kept in them.
 - **The network log**, up to 200 requests with their times. You can clear it.
+- **The stop of each widget** on the home screen, until you remove the widget.
 - **Settings and the timetable.**
 
 None of this is included in cloud backup. When you move to a new phone with Android's device-to-device transfer, it is copied along with the app's other data. Uninstalling the app, or clearing its data, removes all of it.

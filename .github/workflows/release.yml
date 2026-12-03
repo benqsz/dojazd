@@ -16,6 +16,30 @@ env:
   TAG: ${{ github.ref_name }}
 
 jobs:
+  # The tests, lint, formatting and library boundaries. Beside the build, not before it: neither needs
+  # anything of the other, and nothing is signed until both have passed.
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
+
+      - name: Check
+        run: ./gradlew --no-build-cache check
+
   build_unsigned:
     name: Build Unsigned
     runs-on: ubuntu-24.04
@@ -39,7 +63,7 @@ jobs:
           cache-disabled: true
 
       - name: Build
-        run: ./gradlew --no-build-cache build :androidApp:assembleRelease -PappVersionName="${TAG#v}"
+        run: ./gradlew --no-build-cache :androidApp:assembleRelease -PappVersionName="${TAG#v}"
 
       - name: Record toolchain
         id: toolchain
@@ -57,7 +81,7 @@ jobs:
 
   sign:
     name: Sign Package
-    needs: build_unsigned
+    needs: [verify, build_unsigned]
     runs-on: ubuntu-24.04
     environment: release
     permissions: {}

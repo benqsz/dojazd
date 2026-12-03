@@ -63,6 +63,7 @@ import app.dojazd.provider.CityConfig
 import app.dojazd.ui.LoadingBox
 import app.dojazd.ui.MessageBox
 import app.dojazd.ui.Screen
+import app.dojazd.ui.SearchField
 import app.dojazd.ui.SectionHeader
 import app.dojazd.ui.lineBorder
 import app.dojazd.ui.lineColors
@@ -151,24 +152,11 @@ private fun LinesTab(
         }
 
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = Spacing.large, end = Spacing.large, top = Spacing.small),
-            placeholder = { Text(stringResource(R.string.search_lines)) },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(painterResource(R.drawable.ic_clear), contentDescription = stringResource(R.string.clear))
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge,
+        SearchField(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = stringResource(R.string.search_lines),
+            modifier = Modifier.padding(start = Spacing.large, end = Spacing.large, top = Spacing.small),
         )
         if (types.size > 1) {
             Row(

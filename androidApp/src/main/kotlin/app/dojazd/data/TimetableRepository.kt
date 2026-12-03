@@ -11,6 +11,8 @@ import app.dojazd.gtfs.GtfsImporter
 import app.dojazd.gtfs.Timetable
 import app.dojazd.gtfs.ZipGtfsFeed
 import app.dojazd.gtfs.db.GtfsDatabase
+import app.dojazd.gtfs.gtfsDate
+import app.dojazd.gtfs.toGtfsDate
 import app.dojazd.provider.CityConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -137,6 +140,13 @@ class TimetableRepository(
          * row ids kept from an earlier run are good only while this is the same.
          */
         val stamp: String? get() = importedAt?.let { "$cityId/$it" }
+
+        /**
+         * The last day the open timetable has service on, when that is behind at
+         * [today]: the timetable has run out, and lists nothing any more. Null
+         * while it still holds, which is nearly always.
+         */
+        fun expiredSince(today: LocalDate): LocalDate? = validUntil?.takeIf { today.toGtfsDate() > it }?.let(::gtfsDate)
     }
 
     private class OpenTimetable(
@@ -181,21 +191,42 @@ class TimetableRepository(
         scope.launch(Dispatchers.IO) {
             updates.withLock {
                 this@TimetableRepository.policy = policy
-                if (this@TimetableRepository.city?.id != city.id) {
-                    lock.write {
-                        open?.driver?.close()
-                        open = null
-                        this@TimetableRepository.city = city
-                    }
-                    deleteObsoleteDatabases()
-                    _status.update { Status(cityId = city.id, opening = true, version = it.version + 1) }
-                    val stored = context.getDatabasePath(databaseName(city)).exists() && openStored(city)
-                    _status.update { it.copy(opening = false) }
-                    if (!stored) restoreFromArchive(city)
-                }
+                switchTo(city)
                 update(city, force = false)
             }
         }
+    }
+
+    /**
+     * Opens the timetable of [city] that is stored on the phone, for what shows
+     * departures while the app is not on screen (a widget): what [activate] does
+     * first, without going to the network after. False when there is none to open.
+     */
+    suspend fun ensureOpen(city: CityConfig): Boolean {
+        val current = status.value
+        // Open already, or known to be missing: no need to wait behind a download that may be running.
+        if (current.cityId == city.id && !current.opening) return current.ready
+        return withContext(Dispatchers.IO) {
+            updates.withLock {
+                switchTo(city)
+                lock.read { open != null }
+            }
+        }
+    }
+
+    /** Makes [city] the city whose timetable is open, when it is not already. Called with [updates] held. */
+    private fun switchTo(city: CityConfig) {
+        if (this.city?.id == city.id) return
+        lock.write {
+            open?.driver?.close()
+            open = null
+            this.city = city
+        }
+        deleteObsoleteDatabases()
+        _status.update { Status(cityId = city.id, opening = true, version = it.version + 1) }
+        val stored = context.getDatabasePath(databaseName(city)).exists() && openStored(city)
+        _status.update { it.copy(opening = false) }
+        if (!stored) restoreFromArchive(city)
     }
 
     /** Size in bytes of the active city's feed download, or null when it cannot be determined. */

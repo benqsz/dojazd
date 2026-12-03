@@ -79,6 +79,7 @@ import app.dojazd.ui.StopGroup
 import app.dojazd.ui.StopIcon
 import app.dojazd.ui.map.PointPickerMap
 import app.dojazd.ui.map.rememberPointPickerState
+import app.dojazd.ui.matching
 import app.dojazd.ui.rememberLocator
 import app.dojazd.ui.rememberStopGroups
 import app.dojazd.ui.sectionHeaderPadding
@@ -229,7 +230,7 @@ fun PlacePickerResults(
                     emptyList()
                 }
             } else {
-                stops?.filter { key in it.searchKey }?.sortedBy { !it.searchKey.startsWith(key) }?.take(MAX_STOPS)
+                stops?.matching(key)?.take(MAX_STOPS)
             }
         }
     val recent by recentPlaces.of(city.id).collectAsState()

@@ -109,6 +109,9 @@ val checkBoundaries =
                 "app.cash.sqldelight." to listOf("shared/gtfs/", "$app/data/"),
                 // Passing messages.
                 "android.widget.Toast" to listOf("$app/ui/Components.kt"),
+                // The home screen widget, and the work scheduled to keep it up to date.
+                "androidx.glance." to listOf("$app/widget/"),
+                "androidx.work." to listOf("$app/widget/", "$app/DojazdApplication.kt"),
             ),
         )
     }

@@ -1,32 +1,39 @@
 package app.dojazd
 
 import android.content.Context
-import android.content.res.Configuration
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.dojazd.data.StopRef
 import app.dojazd.ui.DojazdRoot
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    /** The stop of the widget the app was opened from, until its departures are on screen. */
+    private var widgetStop by mutableStateOf<StopRef?>(null)
+
     /** Applies the language chosen in the app's settings; without a choice the system language is used. */
-    override fun attachBaseContext(newBase: Context) {
-        val tag =
-            (newBase.applicationContext as DojazdApplication)
-                .container.settings.language.value
-        val locale = tag?.let(Locale::forLanguageTag) ?: newBase.resources.configuration.locales[0]
-        // Dates and numbers are formatted with the default locale, so it has to follow the choice too.
-        Locale.setDefault(locale)
-        // Only the language is set here; everything else follows the system as it changes.
-        val configuration = Configuration().apply { setLocale(locale) }
-        super.attachBaseContext(newBase.createConfigurationContext(configuration))
-    }
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.inAppLanguage())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as DojazdApplication).container
-        setContent { DojazdRoot(container) }
+        // An activity brought back by the system is where the user left it, not where the widget once led.
+        if (savedInstanceState == null) widgetStop = container.widgets.stopOpenedBy(intent)
+        setContent { DojazdRoot(container, widgetStop, onStopOpen = { widgetStop = null }) }
+    }
+
+    /** A widget tapped while the app is open leads to its stop from wherever the app is. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        (application as DojazdApplication)
+            .container.widgets
+            .stopOpenedBy(intent)
+            ?.let { widgetStop = it }
     }
 }

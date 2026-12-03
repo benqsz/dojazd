@@ -230,7 +230,7 @@
 
 
     <string name="settings_live_switch">Pokazuj dane na żywo</string>
-    <string name="settings_live_hint">Opóźnienia, pojazdy na mapie i komunikaty. Są pobierane od przewoźnika tylko wtedy, gdy widać je na ekranie.</string>
+    <string name="settings_live_hint">Opóźnienia, pojazdy na mapie i komunikaty. Są pobierane od przewoźnika tylko wtedy, gdy widać je na ekranie, a opóźnienia także dla widgetu na ekranie głównym.</string>
 
     <string name="api_docs">Dokumentacja API przewoźnika</string>
     <string name="settings_history">Historia</string>
@@ -281,4 +281,17 @@
     <string name="about_privacy_link">Polityka prywatności</string>
     <string name="about_third_party">Korzysta z pracy innych</string>
     <string name="timetable_expired">Ten rozkład skończył się %1$s. Zaktualizuj go w ustawieniach, aby zobaczyć odjazdy.</string>
+
+    <string name="widget_name">Odjazdy z przystanku</string>
+    <string name="widget_description">Najbliższe odjazdy z wybranego przystanku, z czasami na żywo, gdy dane na żywo są włączone.</string>
+    <string name="widget_add">Dodaj widget do ekranu głównego</string>
+    <string name="widget_choose_stop_title">Przystanek dla widgetu</string>
+    <string name="widget_choose_stop">Dotknij, aby wybrać przystanek</string>
+    <string name="widget_refresh">Odśwież</string>
+    <string name="widget_refreshing">Odświeżanie…</string>
+    <string name="widget_status_live">Na żywo · stan na %1$s</string>
+    <string name="widget_status_scheduled">Rozkład · stan na %1$s</string>
+    <string name="widget_no_timetable">Najpierw otwórz Dojazd i pobierz rozkład.</string>
+    <string name="widget_other_city">Ten przystanek jest w innym mieście niż wybrane w aplikacji. Dotknij, aby wybrać przystanek.</string>
+    <string name="widget_stop_gone">Tego przystanku nie ma już w rozkładzie. Dotknij, aby wybrać inny.</string>
 </resources>

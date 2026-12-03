@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -64,6 +65,7 @@ import app.dojazd.routing.Leg
 import app.dojazd.ui.LineBadge
 import app.dojazd.ui.LiveIcon
 import app.dojazd.ui.LiveRow
+import app.dojazd.ui.delayText
 import app.dojazd.ui.lineColors
 import app.dojazd.ui.liveColor
 import app.dojazd.ui.map.MapFocus
@@ -72,14 +74,7 @@ import app.dojazd.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 @Composable
-private fun delayText(seconds: Int): String {
-    val minutes = seconds / 60
-    return when {
-        minutes >= 1 -> stringResource(R.string.live_late, minutes)
-        minutes <= -1 -> stringResource(R.string.live_early, -minutes)
-        else -> stringResource(R.string.live_on_time)
-    }
-}
+private fun delayText(seconds: Int): String = LocalResources.current.delayText(seconds / 60)
 
 /** A piece of the line drawn down the left of the timeline: solid in a line's colour, or dotted for walking. */
 internal class Segment(

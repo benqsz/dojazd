@@ -233,7 +233,7 @@
 
 
     <string name="settings_live_switch">Show live data</string>
-    <string name="settings_live_hint">Delays, vehicles on the map and service alerts. They are fetched from the operator only while a screen shows them.</string>
+    <string name="settings_live_hint">Delays, vehicles on the map and service alerts. They are fetched from the operator only while a screen shows them, and delays also for a widget on the home screen.</string>
 
     <string name="api_docs">Operator’s API documentation</string>
     <string name="settings_history">History</string>
@@ -284,4 +284,17 @@
     <string name="about_privacy_link">Privacy policy</string>
     <string name="about_third_party">Uses the work of others</string>
     <string name="timetable_expired">This timetable ended on %1$s. Update it in the settings to see departures.</string>
+
+    <string name="widget_name">Departures from a stop</string>
+    <string name="widget_description">The next departures from a stop you choose, with live times when live data is on.</string>
+    <string name="widget_add">Add a widget to the home screen</string>
+    <string name="widget_choose_stop_title">Stop for the widget</string>
+    <string name="widget_choose_stop">Tap to choose a stop</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_refreshing">Refreshing…</string>
+    <string name="widget_status_live">Live · as of %1$s</string>
+    <string name="widget_status_scheduled">Timetable · as of %1$s</string>
+    <string name="widget_no_timetable">Open Dojazd and download the timetable first.</string>
+    <string name="widget_other_city">This stop is in another city than the one chosen in the app. Tap to choose a stop.</string>
+    <string name="widget_stop_gone">This stop is no longer in the timetable. Tap to choose another.</string>
 </resources>

@@ -23,7 +23,10 @@ data class DataSettings(
      * does not contact the network unless the user asks it to.
      */
     val refreshMinutes: Int = DAILY,
-    /** Delays, vehicle positions and service alerts, fetched while a screen that shows them is open. */
+    /**
+     * Delays, vehicle positions and service alerts, fetched while a screen that
+     * shows them is open; the delays also for a widget on the home screen.
+     */
     val live: Boolean = true,
     /**
      * Nothing is fetched from the network at all: the user imports the timetable
@@ -32,6 +35,9 @@ data class DataSettings(
     val offline: Boolean = false,
 ) {
     val automatic: Boolean get() = refreshMinutes != NEVER && !offline
+
+    /** True when live data is to be fetched and shown: switched on, and the app not offline. */
+    val liveWanted: Boolean get() = live && !offline
 
     companion object {
         const val NEVER = 0

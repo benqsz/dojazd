@@ -118,7 +118,18 @@ data class LiveDeparture(
 
     /** False when the vehicle will not come: a cancelled run or a skipped stop. */
     val runs: Boolean get() = prediction !is Prediction.Cancelled && prediction !is Prediction.Skipped
+
+    /**
+     * How many minutes late (early when negative) the vehicle is, as the
+     * difference between the expected and the timetabled time when each is shown
+     * to the minute, so that words about the delay never contradict the two
+     * times. Null when live data gives no delay.
+     */
+    val delayMinutes: Int?
+        get() = (prediction as? Prediction.Delay)?.let { time.floorDiv(SECONDS_PER_MINUTE) - departure.time.floorDiv(SECONDS_PER_MINUTE) }
 }
+
+private const val SECONDS_PER_MINUTE = 60
 
 object LiveBoard {
     /** A vehicle predicted to have left this long ago may still be at the stop. */

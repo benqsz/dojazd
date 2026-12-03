@@ -38,3 +38,6 @@ class ServiceCalendar internal constructor(
 
 /** The date as a GTFS `YYYYMMDD` integer. */
 fun LocalDate.toGtfsDate(): Int = year * 10_000 + month.number * 100 + day
+
+/** The date a GTFS `YYYYMMDD` integer stands for. */
+fun gtfsDate(value: Int): LocalDate = LocalDate(value / 10_000, value / 100 % 100, value % 100)

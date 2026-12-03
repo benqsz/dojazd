@@ -22,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -33,7 +35,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.dojazd.AppContainer
+import app.dojazd.data.StopRef
 import app.dojazd.data.TimetableRepository.UpdatePolicy
+import app.dojazd.data.stopIds
+import app.dojazd.data.stopRef
 import app.dojazd.provider.CityConfig
 import app.dojazd.ui.screens.AlertsScreen
 import app.dojazd.ui.screens.CitySelectScreen
@@ -48,6 +53,7 @@ import app.dojazd.ui.screens.StopDeparturesScreen
 import app.dojazd.ui.screens.TimetableSetupScreen
 import app.dojazd.ui.theme.DojazdTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -119,8 +125,17 @@ data class PlanPoint(
     val myLocation: Boolean = false,
 )
 
+/**
+ * The whole app. [widgetStop] is the stop of the widget the app was opened
+ * from, when it was: its departures are shown as soon as they can be, and
+ * [onStopOpen] is called once they are, or once it is clear they cannot be.
+ */
 @Composable
-fun DojazdRoot(container: AppContainer) {
+fun DojazdRoot(
+    container: AppContainer,
+    widgetStop: StopRef?,
+    onStopOpen: () -> Unit,
+) {
     val theme by container.settings.theme.collectAsState()
     val cityId by container.settings.cityId.collectAsState()
     val city = cityId?.let(container.registry::byId)
@@ -138,7 +153,7 @@ fun DojazdRoot(container: AppContainer) {
                     onSelect = { container.settings.selectCity(it.id) },
                 )
             } else {
-                CityContent(container, city)
+                CityContent(container, city, widgetStop, onStopOpen)
             }
         }
     }
@@ -148,6 +163,8 @@ fun DojazdRoot(container: AppContainer) {
 private fun CityContent(
     container: AppContainer,
     city: CityConfig,
+    widgetStop: StopRef?,
+    onStopOpen: () -> Unit,
 ) {
     val status by container.timetables.status.collectAsState()
     val data by container.settings.data.collectAsState()
@@ -192,14 +209,18 @@ private fun CityContent(
         if (screen is Screen.Journeys) container.journeySearches.forget(screen)
     }
 
+    fun backToHome() {
+        backStack.drop(1).forEach(::close)
+        backStack.removeRange(1, backStack.size)
+    }
+
     // Row ids change when a new timetable is imported, so deeper screens would point at the wrong rows.
     // Told apart by when it was imported, which holds across restarts of the app: a counter would start anew.
     var seenTimetable by rememberSaveable { mutableStateOf(status.stamp) }
     LaunchedEffect(status.stamp) {
         if (seenTimetable != status.stamp) {
             seenTimetable = status.stamp
-            backStack.drop(1).forEach(::close)
-            backStack.removeRange(1, backStack.size)
+            backToHome()
         }
     }
 
@@ -219,6 +240,18 @@ private fun CityContent(
     }
 
     BackHandler(enabled = backStack.size > 1) { back() }
+
+    // Opened from a widget: its stop goes right over the home screen, wherever the app was before.
+    val currentOnStopOpen by rememberUpdatedState(onStopOpen)
+    LaunchedEffect(widgetStop) {
+        val stop = widgetStop ?: return@LaunchedEffect
+        val stopIds = if (stop.cityId == city.id) container.timetables.stopIds(stop) else emptyList()
+        if (stopIds.isNotEmpty()) {
+            backToHome()
+            open(Screen.StopDepartures(stop.title, stopIds))
+        }
+        currentOnStopOpen()
+    }
 
     AnimatedContent(
         targetState = backStack.last(),
@@ -305,12 +338,21 @@ private fun ScreenContent(
         }
 
         is Screen.StopDepartures -> {
+            val scope = rememberCoroutineScope()
+            // Asked of the system once, not each time the screen is drawn.
+            val canAddWidget = remember { container.widgets.canPin }
             StopDeparturesScreen(
                 title = screen.title,
                 stopIds = screen.stopIds,
                 city = city,
                 repository = container.timetables,
                 live = container.live,
+                onAddWidget =
+                    if (canAddWidget) {
+                        { scope.launch { container.timetables.stopRef(city, screen.title, screen.stopIds)?.let(container.widgets::pin) } }
+                    } else {
+                        null
+                    },
                 onBack = onBack,
             )
         }

@@ -25,6 +25,9 @@ class StopGroup(
     val types: Set<VehicleType>,
 )
 
+/** The stops whose names have [key] in them (see [StopGroup.searchKey]), those that start with it first. */
+fun List<StopGroup>.matching(key: String): List<StopGroup> = filter { key in it.searchKey }.sortedBy { !it.searchKey.startsWith(key) }
+
 /** Every stop of the open timetable by name, in alphabetical order; null while loading. */
 @Composable
 fun rememberStopGroups(repository: TimetableRepository): State<List<StopGroup>?> =

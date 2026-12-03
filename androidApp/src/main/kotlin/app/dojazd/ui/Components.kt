@@ -1,6 +1,7 @@
 package app.dojazd.ui
 
 import android.content.Context
+import android.content.res.Resources
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -44,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -127,17 +130,18 @@ data class ArgbColors(
     val content: Int,
 )
 
+/** The operator's own colours of the line, when the feed has both; null when it leaves the choice to whoever draws it. */
+fun Line.ownColors(): ArgbColors? {
+    val background = color
+    val text = textColor
+    return if (background != null && text != null) ArgbColors(OPAQUE or background, OPAQUE or text) else null
+}
+
 /** Background and text colour for a line: the operator's pair when the feed has both, else the theme's. */
 @Composable
-fun lineColors(line: Line): Colors {
-    val background = line.color
-    val text = line.textColor
-    return if (background != null && text != null) {
-        Colors(opaque(background), opaque(text))
-    } else {
-        Colors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-    }
-}
+fun lineColors(line: Line): Colors =
+    line.ownColors()?.let { Colors(Color(it.background), Color(it.content)) }
+        ?: Colors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
 
 /**
  * An outline for a line colour that would blend into the screen behind it, such
@@ -155,19 +159,14 @@ fun lineBorder(background: Color): BorderStroke? {
 @Composable
 fun rememberLineColorsArgb(): (Line) -> ArgbColors {
     val fallback = Colors(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer).toArgb()
-    return remember(fallback) {
-        { line ->
-            val background = line.color
-            val text = line.textColor
-            if (background != null && text != null) Colors(opaque(background), opaque(text)).toArgb() else fallback
-        }
-    }
+    return remember(fallback) { { line -> line.ownColors() ?: fallback } }
 }
 
 /** WCAG contrast ratio below which a filled shape is hard to tell from its surroundings. */
 private const val MIN_LINE_CONTRAST = 1.5f
 
-private fun opaque(rgb: Int) = Color(0xFF000000.toInt() or rgb)
+/** Added to a colour given as `0xRRGGBB`, it makes the colour solid. */
+private const val OPAQUE = 0xFF000000.toInt()
 
 @Composable
 fun BackButton(onBack: () -> Unit) {
@@ -303,11 +302,41 @@ fun expiredTimetableNote(
     city: CityConfig,
 ): String? {
     val status = repository.status.collectAsState()
-    val validUntil by remember(status) { derivedStateOf { status.value.validUntil } }
-    val last = validUntil ?: return null
-    if (rememberToday(city.timezone).toGtfsDate() <= last) return null
-    val day = LocalDate(last / 10_000, last / 100 % 100, last % 100)
-    return stringResource(R.string.timetable_expired, day.toJavaLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
+    val today = rememberToday(city.timezone)
+    val expired by remember(status, today) { derivedStateOf { status.value.expiredSince(today) } }
+    return expired?.let { LocalResources.current.timetableExpired(it) }
+}
+
+/** The words for a timetable whose last day of service was [day], in the language of these resources. */
+fun Resources.timetableExpired(day: LocalDate): String {
+    val dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(configuration.locales[0])
+    return getString(R.string.timetable_expired, day.toJavaLocalDate().format(dates))
+}
+
+/** A field to type a search into, with [placeholder] in it while it is empty and a button to empty it again. */
+@Composable
+fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(painterResource(R.drawable.ic_clear), contentDescription = stringResource(R.string.clear))
+                }
+            }
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+    )
 }
 
 /** Tells the user something in passing, in a message that goes away on its own. */

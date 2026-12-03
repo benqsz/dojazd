@@ -2,6 +2,7 @@ package app.dojazd.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -180,8 +181,16 @@ fun LiveIcon(modifier: Modifier = Modifier) {
 @Composable
 fun liveColor() = if (LocalDarkTheme.current) LIVE_ON_DARK else LIVE_ON_LIGHT
 
-private val LIVE_ON_LIGHT = Color(0xFFC62828)
-private val LIVE_ON_DARK = Color(0xFFFF8A80)
+internal val LIVE_ON_LIGHT = Color(0xFFC62828)
+internal val LIVE_ON_DARK = Color(0xFFFF8A80)
+
+/** In words, how a vehicle [minutes] behind its timetable (ahead of it when negative) is running. */
+internal fun Resources.delayText(minutes: Int): String =
+    when {
+        minutes >= 1 -> getString(R.string.live_late, minutes)
+        minutes <= -1 -> getString(R.string.live_early, -minutes)
+        else -> getString(R.string.live_on_time)
+    }
 
 @Composable
 internal fun LiveRow(content: @Composable () -> Unit) {

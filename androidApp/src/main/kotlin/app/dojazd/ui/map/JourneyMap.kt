@@ -50,6 +50,7 @@ import app.dojazd.routing.WalkNetwork
 import app.dojazd.ui.ArgbColors
 import app.dojazd.ui.Colors
 import app.dojazd.ui.LoadingBox
+import app.dojazd.ui.delayText
 import app.dojazd.ui.liveColor
 import app.dojazd.ui.rememberLineColorsArgb
 import app.dojazd.ui.theme.LocalDarkTheme
@@ -558,14 +559,7 @@ private fun vehicleDetailsText(timezone: String): (JourneyVehicle) -> List<Strin
             buildList {
                 vehicle.label?.let { add(resources.getString(R.string.map_vehicle_number, it)) }
                 vehicle.delay?.let { delay ->
-                    val minutes = delay / 60
-                    add(
-                        when {
-                            minutes >= 1 -> resources.getString(R.string.live_late, minutes)
-                            minutes <= -1 -> resources.getString(R.string.live_early, -minutes)
-                            else -> resources.getString(R.string.live_on_time)
-                        },
-                    )
+                    add(resources.delayText(delay / 60))
                 }
                 vehicle.measuredAt?.let { seconds ->
                     val clock = Instant.ofEpochSecond(seconds).atZone(ZoneId.of(timezone)).format(DateTimeFormatter.ofPattern("HH:mm:ss"))

@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
 
+    <!-- Asked for by the library that schedules the widget's refreshes, for work that waits for a connection or
+         shows a notification while it runs. The widget's work does neither (see WidgetWork). What the library
+         keeps of its own: starting again after the phone restarts, and holding the phone awake for the work. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+
     <!-- The app works without location, so it must not be hidden from devices that lack it. -->
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -33,7 +38,9 @@
         android:theme="@style/Theme.Dojazd">
 
         <!-- The emoji font would be asked of the system's font provider at every start, which on phones
-             with Google Play Services is Google's. The app shows no emoji of its own. -->
+             with Google Play Services is Google's. The app shows no emoji of its own.
+             The library that schedules the widget's refreshes is set up when first asked for instead
+             (see DojazdApplication), which without a widget is never. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -42,17 +49,57 @@
             <meta-data
                 android:name="androidx.emoji2.text.EmojiCompatInitializer"
                 tools:node="remove" />
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                tools:node="remove" />
         </provider>
 
         <!-- Turning the phone, folding it or sharing the screen does not start the activity over: the interface
              lays itself out anew, and what is open (results, a map, a half-filled form) stays as it is. -->
+        <!-- One activity at the top of the task: a widget tapped while the app is open leads on in the app
+             that is there, instead of starting a second one over it. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The widget with the departures from a stop. The home screen opens the activity to choose the stop
+             of a widget put there by hand; one added from a stop's screen in the app comes with its stop. -->
+        <receiver
+            android:name=".widget.DeparturesWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <!-- The widget is worded in the phone's language when the app has none of its own chosen. -->
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/departures_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.WidgetPinReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".widget.WidgetWork$TickReceiver"
+            android:exported="false" />
+        <!-- A task of its own when a widget opens it: on top of the app's, it would leave the user in the app
+             after a stop is chosen, not on the home screen the widget was tapped on. -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
     </application>

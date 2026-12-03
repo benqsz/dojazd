@@ -35,7 +35,8 @@ A city that publishes its timetable as GTFS can be added without writing code: s
 Requires a JDK to start Gradle and the Android SDK. The build runs on JDK 25.
 
 ```sh
-gradlew build                          # compile, test, check formatting, lint and library boundaries
+gradlew check                          # test, check formatting, lint and library boundaries
+gradlew build                          # the same, and every kind of APK built as well
 gradlew spotlessApply                  # format the code
 gradlew :androidApp:installDebug       # install on a connected device or emulator
 gradlew :androidApp:installOptimized   # the release build signed with the debug key

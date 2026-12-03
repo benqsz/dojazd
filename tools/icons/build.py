@@ -30,6 +30,8 @@ ICONS = [
     "sensors", "warning", "open_in_new", "directions_bus", "tram", "train", "subway", "directions_boat",
     # Controls.
     "arrow_back", "close", "search", "clear", "check", "settings", "edit", "add",
+    # The home screen widget: putting one there, and asking it for fresh departures.
+    "widgets", "refresh",
 ]
 
 # Icons that point somewhere, drawn mirrored in right-to-left languages.

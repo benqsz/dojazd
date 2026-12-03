@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HostTestBuilder
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -117,6 +119,9 @@ android {
         warningsAsErrors = true
         abortOnError = true
         lintConfig = file("lint.xml")
+        // `check` runs all of lint on the debug build. The short pass a release build would add on its own
+        // looks at the same sources again for a fraction of the same checks.
+        checkReleaseBuilds = false
     }
 
     // Do not embed the dependency list blob that only Google Play can read.
@@ -174,6 +179,11 @@ val generateEmptyGlyphs =
     }
 
 androidComponents {
+    // The unit tests do not depend on how the app is built, so they run against the debug build alone:
+    // for the other two, each would have the whole app compiled once more.
+    beforeVariants { variant ->
+        if (variant.buildType != "debug") variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
+    }
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(generateEmptyGlyphs, EmptyGlyphsTask::output)
     }
@@ -197,6 +207,9 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.materialkolor)
     implementation(libs.maplibre)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+    implementation(libs.androidx.work.runtime)
     // Lets the ahead-of-time compilation profiles that Compose and other libraries ship take effect
     // for an APK installed from outside an app store too, which makes the app start and scroll faster.
     implementation(libs.androidx.profileinstaller)

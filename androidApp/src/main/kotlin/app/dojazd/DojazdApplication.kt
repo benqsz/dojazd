@@ -2,6 +2,7 @@ package app.dojazd
 
 import android.app.Application
 import android.content.Context
+import androidx.work.Configuration
 import app.dojazd.data.AppSettings
 import app.dojazd.data.CityDataRepository
 import app.dojazd.data.LiveRepository
@@ -13,14 +14,24 @@ import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.data.TimetableRepository
 import app.dojazd.provider.CityRegistry
 import app.dojazd.ui.JourneySearches
+import app.dojazd.widget.DepartureWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
 
-class DojazdApplication : Application() {
+class DojazdApplication :
+    Application(),
+    Configuration.Provider {
     lateinit var container: AppContainer
         private set
+
+    /**
+     * The library that schedules the widget's refreshes is set up when something
+     * first asks for it, not at every start of the app: without a widget on the
+     * home screen, nothing ever does.
+     */
+    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
@@ -80,4 +91,7 @@ class AppContainer(
 
     /** The journeys found for the lists still open, kept for when the user comes back to them. */
     val journeySearches = JourneySearches()
+
+    /** The widgets on the home screen, which are kept up to date while the app itself is not on screen. */
+    val widgets = DepartureWidgets(context, scope, registry, settings, timetables, live)
 }

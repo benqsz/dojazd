@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -19,20 +21,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dojazd.R
+import app.dojazd.data.DepartureBoard
 import app.dojazd.data.Live
 import app.dojazd.data.LiveRepository
 import app.dojazd.data.TimetableRepository
+import app.dojazd.data.departureBoard
 import app.dojazd.gtfs.GtfsTime
 import app.dojazd.gtfs.LocalMoment
-import app.dojazd.gtfs.serviceDayStart
 import app.dojazd.provider.CityConfig
-import app.dojazd.realtime.LiveBoard
 import app.dojazd.realtime.LiveDeparture
 import app.dojazd.realtime.LiveTrips
 import app.dojazd.realtime.Prediction
@@ -43,6 +47,7 @@ import app.dojazd.ui.LiveIcon
 import app.dojazd.ui.LiveRow
 import app.dojazd.ui.LoadingBox
 import app.dojazd.ui.MessageBox
+import app.dojazd.ui.delayText
 import app.dojazd.ui.expiredTimetableNote
 import app.dojazd.ui.liveColor
 import app.dojazd.ui.rememberServiceAlerts
@@ -50,22 +55,14 @@ import app.dojazd.ui.rememberTimetableVersion
 import app.dojazd.ui.theme.Spacing
 import kotlinx.coroutines.delay
 
-private class Board(
-    val now: LocalMoment,
-    val departures: List<LiveDeparture>,
-    val lineIds: Set<Long>,
-)
-
 private const val REFRESH_MILLIS = 20_000L
 private const val SHOWN = 60
 
-/** Late vehicles are looked for among departures timetabled up to this long ago... */
-private const val LATE_WINDOW_SECONDS = 30 * 60
-
-/** ...of which a busy stop can have many. */
-private const val QUERY_LIMIT = 300
-
-/** Upcoming departures from one stop, or from all boarding points that share its name, with live times where known. */
+/**
+ * Upcoming departures from one stop, or from all boarding points that share its
+ * name, with live times where known. [onAddWidget], when the home screen takes
+ * widgets, puts one there that shows this stop.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StopDeparturesScreen(
@@ -74,6 +71,7 @@ fun StopDeparturesScreen(
     city: CityConfig,
     repository: TimetableRepository,
     live: LiveRepository,
+    onAddWidget: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     val version =
@@ -81,20 +79,9 @@ fun StopDeparturesScreen(
     val trips by remember(city) { live.trips(city) }.collectAsStateWithLifecycle(Live.Loading)
     val liveTrips: LiveTrips? = (trips as? Live.Ready)?.takeIf { it.isFresh() }?.value
 
-    val board by produceState<Board?>(initialValue = null, version, stopIds, liveTrips) {
+    val board by produceState<DepartureBoard?>(initialValue = null, version, stopIds, liveTrips) {
         while (true) {
-            val now = LocalMoment.now(city.timezone)
-            val midnight = serviceDayStart(now.date, city.timezone)
-            // Without live data a departure that is due is gone; with it, a late one may still come.
-            val from = if (liveTrips != null) now.secondsOfDay - LATE_WINDOW_SECONDS else now.secondsOfDay
-            value =
-                repository.query { it.upcomingDepartures(stopIds, now.date, from, limit = QUERY_LIMIT) }?.let { departures ->
-                    Board(
-                        now = now,
-                        departures = LiveBoard.merge(departures, liveTrips, midnight, now.secondsOfDay, SHOWN),
-                        lineIds = departures.mapTo(HashSet()) { it.line.id },
-                    )
-                }
+            value = repository.departureBoard(city, stopIds, liveTrips, SHOWN)
             delay(REFRESH_MILLIS)
         }
     }
@@ -117,6 +104,13 @@ fun StopDeparturesScreen(
                     }
                 },
                 navigationIcon = { BackButton(onBack) },
+                actions = {
+                    if (onAddWidget != null) {
+                        IconButton(onClick = onAddWidget) {
+                            Icon(painterResource(R.drawable.ic_widgets), contentDescription = stringResource(R.string.widget_add))
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -207,7 +201,7 @@ private fun DepartureRow(
                     LiveRow {
                         if (delay != null) LiveIcon()
                         Text(
-                            liveText(prediction, departure.time, item.time),
+                            liveText(item, prediction),
                             color = if (item.runs) liveColor() else MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -244,12 +238,11 @@ private fun DepartureRow(
     }
 }
 
-/** What live data says about a departure timetabled at [scheduled], in words. */
+/** What live data says about the departure [item], in words. */
 @Composable
 private fun liveText(
+    item: LiveDeparture,
     prediction: Prediction,
-    scheduled: Int,
-    expected: Int,
 ): String =
     when (prediction) {
         Prediction.Cancelled -> {
@@ -261,14 +254,8 @@ private fun liveText(
         }
 
         is Prediction.Delay -> {
-            // The difference between the two times as shown, so the words never contradict them.
-            val minutes = Math.floorDiv(expected, 60) - Math.floorDiv(scheduled, 60)
-            val state =
-                when {
-                    minutes >= 1 -> stringResource(R.string.live_late, minutes)
-                    minutes <= -1 -> stringResource(R.string.live_early, -minutes)
-                    else -> stringResource(R.string.live_on_time)
-                }
-            if (minutes == 0) state else state + " · " + stringResource(R.string.live_scheduled_at, GtfsTime.format(scheduled))
+            val minutes = item.delayMinutes ?: 0
+            val state = LocalResources.current.delayText(minutes)
+            if (minutes == 0) state else state + " · " + stringResource(R.string.live_scheduled_at, GtfsTime.format(item.departure.time))
         }
     }
