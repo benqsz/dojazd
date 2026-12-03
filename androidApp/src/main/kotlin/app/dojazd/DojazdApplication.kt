@@ -12,6 +12,7 @@ import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.data.TimetableRepository
 import app.dojazd.provider.CityRegistry
+import app.dojazd.ui.JourneySearches
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,4 +77,7 @@ class AppContainer(
     val planner = PlannerRepository(context, timetables)
 
     val live = LiveRepository(scope, network, settings)
+
+    /** The journeys found for the lists still open, kept for when the user comes back to them. */
+    val journeySearches = JourneySearches()
 }

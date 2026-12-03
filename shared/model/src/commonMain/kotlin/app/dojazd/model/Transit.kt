@@ -1,5 +1,8 @@
 package app.dojazd.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class VehicleType {
     TRAM,
     BUS,
@@ -24,6 +27,7 @@ enum class VehicleType {
 }
 
 /** A line as passengers know it ("75", "A"). Ids are local to one imported timetable. */
+@Serializable
 data class Line(
     val id: Long,
     val name: String,
@@ -37,6 +41,7 @@ data class Line(
 )
 
 /** A single boarding point (one pole or platform). Several usually share a [name]. */
+@Serializable
 data class Stop(
     val id: Long,
     val code: String,
@@ -84,6 +89,7 @@ data class Departure(
 )
 
 /** One call of one run of a trip, named the way live (GTFS-RT) data names it. */
+@Serializable
 data class TripRef(
     /** `trip_id` of the timetable feed. */
     val gtfsId: String,

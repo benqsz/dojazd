@@ -176,6 +176,12 @@
     <string name="map_vehicle_number">Pojazd %1$s</string>
     <string name="map_vehicle_updated">Pozycja z %1$s</string>
     <string name="map_failed">Nie udało się wyświetlić mapy: %1$s</string>
+    <string name="sheet_handle">Panel nad mapą</string>
+    <string name="sheet_peek">Zwinięty</string>
+    <string name="sheet_half">Otwarty do połowy</string>
+    <string name="sheet_full">Rozwinięty</string>
+    <string name="sheet_expand">Rozwiń</string>
+    <string name="sheet_collapse">Zwiń</string>
 
     <string name="place_icon_plain">Zwykła</string>
     <string name="place_icon_home">Dom</string>

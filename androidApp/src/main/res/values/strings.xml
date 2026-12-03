@@ -179,6 +179,12 @@
     <string name="map_vehicle_updated">Position from %1$s</string>
     <string name="map_failed">The map could not be shown: %1$s</string>
     <string name="map_attribution" translatable="false">© OpenStreetMap</string>
+    <string name="sheet_handle">Panel over the map</string>
+    <string name="sheet_peek">Collapsed</string>
+    <string name="sheet_half">Half open</string>
+    <string name="sheet_full">Expanded</string>
+    <string name="sheet_expand">Expand</string>
+    <string name="sheet_collapse">Collapse</string>
 
     <string name="place_icon_plain">Plain</string>
     <string name="place_icon_home">Home</string>

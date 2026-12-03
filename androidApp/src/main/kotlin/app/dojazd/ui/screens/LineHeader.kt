@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
 import app.dojazd.model.Line
 import app.dojazd.ui.LineBadge
 import app.dojazd.ui.WrappingTopBar
@@ -30,30 +29,27 @@ internal fun LineHeader(
     content: @Composable () -> Unit = {},
 ) {
     WrappingTopBar(onBack, actions = { content() }) {
-        if (line != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
-                    Icon(
-                        painterResource(vehicleIcon(line.type)),
-                        contentDescription = null,
-                        modifier = Modifier.size(IconSize.medium),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    LineBadge(line)
-                }
-                text?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-            }
-        }
+        if (line != null) LineName(line, text)
     }
 }
 
+/** The kind of vehicle and the line's number with [text] beside it, which wraps onto more lines rather than being cut short. */
 @Composable
-internal fun LineTitle(
+internal fun LineName(
     line: Line,
-    text: String,
+    text: String?,
+    modifier: Modifier = Modifier,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-        LineBadge(line)
-        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.small)) {
+            Icon(
+                painterResource(vehicleIcon(line.type)),
+                contentDescription = null,
+                modifier = Modifier.size(IconSize.medium),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LineBadge(line)
+        }
+        text?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
     }
 }

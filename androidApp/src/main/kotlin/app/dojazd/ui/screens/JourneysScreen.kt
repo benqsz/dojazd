@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,7 +53,6 @@ import app.dojazd.R
 import app.dojazd.data.CityDataRepository
 import app.dojazd.data.Live
 import app.dojazd.data.LiveRepository
-import app.dojazd.data.OfflineMap
 import app.dojazd.data.PlannerRepository
 import app.dojazd.data.TimetableRepository
 import app.dojazd.gtfs.GtfsTime
@@ -60,24 +60,22 @@ import app.dojazd.gtfs.LocalMoment
 import app.dojazd.gtfs.serviceDayStart
 import app.dojazd.model.GeoPoint
 import app.dojazd.provider.CityConfig
-import app.dojazd.realtime.LiveTrips
 import app.dojazd.realtime.Prediction
-import app.dojazd.realtime.VehiclePosition
 import app.dojazd.routing.Endpoint
 import app.dojazd.routing.Journey
 import app.dojazd.routing.Leg
-import app.dojazd.routing.WalkNetwork
-import app.dojazd.ui.FullScreenDialog
+import app.dojazd.ui.JourneySearch
+import app.dojazd.ui.JourneySearches
 import app.dojazd.ui.LoadingBox
 import app.dojazd.ui.MessageBox
 import app.dojazd.ui.PlanPoint
 import app.dojazd.ui.RouteEnds
 import app.dojazd.ui.Screen
+import app.dojazd.ui.SearchKey
 import app.dojazd.ui.SectionHeader
 import app.dojazd.ui.WrappingTopBar
 import app.dojazd.ui.expiredTimetableNote
-import app.dojazd.ui.map.JourneyMap
-import app.dojazd.ui.map.JourneyVehicle
+import app.dojazd.ui.journeyKey
 import app.dojazd.ui.theme.IconSize
 import app.dojazd.ui.theme.Spacing
 import kotlinx.coroutines.delay
@@ -91,42 +89,6 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.daysUntil
 import kotlin.math.roundToInt
 
-/**
- * What has been found so far; [searchedUntil] is where a search for later journeys continues.
- * Walking all the way, when offered, is kept apart in [walk] and listed once. [start] is
- * the time searched from.
- */
-private class Results(
-    val rides: List<Journey>,
-    val walk: Journey?,
-    val searchedUntil: Int?,
-    val start: Int,
-) {
-    val journeys: List<Journey> =
-        run {
-            val firstVehicle = rides.mapNotNull { journey -> journey.legs.firstOrNull { it is Leg.Ride }?.departure }.minOrNull()
-            when {
-                walk == null -> rides
-
-                // With nothing else to offer, even a long walk is an answer.
-                rides.isEmpty() -> listOf(walk)
-
-                walk.arrival - walk.departure >= WALK_MAX_SECONDS -> rides
-
-                // Something leaves soon: that comes first, walking right after it.
-                firstVehicle != null && firstVehicle - start <= SOON_SECONDS -> listOf(rides.first(), walk) + rides.drop(1)
-
-                else -> rides + walk
-            }
-        }
-}
-
-/** Walking all the way is offered only when it is shorter than this... */
-private const val WALK_MAX_SECONDS = 15 * 60
-
-/** ...and listed second when a vehicle comes within this, otherwise last. */
-private const val SOON_SECONDS = 10 * 60
-
 private const val CLOCK_REFRESH_MILLIS = 20_000L
 
 /** Journeys between two points, leaving at or after a given time. */
@@ -139,6 +101,8 @@ fun JourneysScreen(
     planner: PlannerRepository,
     cityData: CityDataRepository,
     live: LiveRepository,
+    searches: JourneySearches,
+    onOpen: (Screen) -> Unit,
     onBack: () -> Unit,
 ) {
     // "Now" is fixed when the screen first opens, so the list does not shift under the user.
@@ -156,7 +120,12 @@ fun JourneysScreen(
     val from = remember { request.from.toEndpoint() }
     val to = remember { request.to.toEndpoint() }
 
-    val search = remember { JourneySearch(planner, cityData, city, date, from, to, startSeconds) }
+    // Kept outside the screen, so that coming back from a journey finds the list as it was left.
+    val search =
+        remember {
+            val key = SearchKey(city.id, timetables.status.value.stamp, request, start[0], startSeconds)
+            searches.getOrPut(key) { JourneySearch(planner, cityData, city, date, from, to, startSeconds) }
+        }
     val loadingEarlier = search.loadingEarlier
     // How far the list has been pulled down past its top, in pixels, while the finger is on it...
     var pulled by remember { mutableFloatStateOf(0f) }
@@ -164,32 +133,14 @@ fun JourneysScreen(
 
     // ...and where it rests once let go: above the loading circle while earlier journeys load, then back at the top.
     val resting = remember { Animatable(0f) }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    val map by produceState<OfflineMap?>(initialValue = null, city.id) { value = cityData.map(city) }
-    val walks by produceState<WalkNetwork?>(initialValue = null, city.id) { value = cityData.walks(city) }
-    var onMap by remember { mutableStateOf<Journey?>(null) }
     val scope = rememberCoroutineScope()
 
     val trips by remember(city) { live.trips(city) }.collectAsStateWithLifecycle(Live.Loading)
     val liveTrips = (trips as? Live.Ready)?.takeIf { it.isFresh() }?.value
-    onMap?.let { shown ->
-        ShownOnMap(
-            journey = shown,
-            request = request,
-            from = from,
-            to = to,
-            city = city,
-            map = map,
-            walks = walks,
-            liveTrips = liveTrips,
-            timetables = timetables,
-            live = live,
-            onDismiss = { onMap = null },
-        )
-    }
 
-    LaunchedEffect(search) { search.start() }
+    // A search found again on coming back has its journeys already; one left before it finished, or that failed, starts anew.
+    LaunchedEffect(search) { if (search.needsStart) search.start() }
 
     val expired = expiredTimetableNote(timetables, city)
 
@@ -199,12 +150,7 @@ fun JourneysScreen(
     fun predict(ride: Leg.Ride): Prediction? = ride.trip?.let { liveTrips?.prediction(it, midnight + ride.departure) }
 
     // Seconds since midnight of the searched date, for "in 5 min"; refreshed while the screen is open.
-    val nowSeconds by produceState(initialValue = secondsSince(date, city.timezone)) {
-        while (true) {
-            delay(CLOCK_REFRESH_MILLIS)
-            value = secondsSince(date, city.timezone)
-        }
-    }
+    val nowSeconds by rememberSecondsSince(date, city.timezone)
 
     val departure =
         stringResource(
@@ -238,8 +184,11 @@ fun JourneysScreen(
             }
         }
 
-        // Reaching the end of the list, where the loading circle shows, loads later journeys.
-        LaunchedEffect(listState, current.searchedUntil) {
+        // Reaching the end of the list, where the loading circle shows, loads later journeys. Looked at again when a
+        // load ends: one left under way by the list as it was before a journey was opened ends without adding anything.
+        val loadingLater = search.loadingLater
+        LaunchedEffect(listState, current.searchedUntil, loadingLater) {
+            if (loadingLater) return@LaunchedEffect
             snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == LOADING_LATER } }
                 .distinctUntilChanged()
                 .filter { it }
@@ -331,22 +280,17 @@ fun JourneysScreen(
                         item { MessageBox(expired ?: stringResource(R.string.journeys_none), Modifier.fillParentMaxHeight(0.5f)) }
                     }
                     items(current.journeys, key = ::journeyKey) { journey ->
-                        val key = journeyKey(journey)
-                        // Gone when the first vehicle has left, by live data where there is any.
-                        val departed =
-                            (journey.legs.firstOrNull { it is Leg.Ride } as Leg.Ride?)?.let { ride ->
-                                val delay = (predict(ride) as? Prediction.Delay)?.seconds ?: 0
-                                ride.departure + delay < nowSeconds
-                            } ?: false
                         JourneyCard(
                             journey = journey,
-                            destination = request.to.name,
-                            departed = departed,
+                            // Gone when the first vehicle has left, by live data where there is any.
+                            departed = hasDeparted(journey, nowSeconds, ::predict),
                             nowSeconds = nowSeconds,
                             predict = ::predict,
-                            expanded = key == expanded,
-                            onClick = { expanded = if (key == expanded) null else key },
-                            onShowMap = if (map != null) ({ onMap = journey }) else null,
+                            onClick = {
+                                // Told apart in short by where it goes between, on which day, and how.
+                                val id = Integer.toHexString(listOf(request.from, request.to, start[0], journeyKey(journey)).hashCode())
+                                onOpen(Screen.Journey(journey, request.from, request.to, start[0], id))
+                            },
                         )
                     }
                     // When walking is the only answer, later vehicles would all be slower than it: there is nothing to load.
@@ -357,127 +301,6 @@ fun JourneysScreen(
             }
         }
     }
-}
-
-/**
- * One search for journeys and what it has found so far. It starts at the time
- * asked for; journeys leaving later or earlier are added when the user reaches
- * for them, and those already listed stay where they are.
- */
-private class JourneySearch(
-    private val planner: PlannerRepository,
-    private val cityData: CityDataRepository,
-    private val city: CityConfig,
-    private val date: LocalDate,
-    private val from: Endpoint,
-    private val to: Endpoint,
-    private val startSeconds: Int,
-) {
-    var results by mutableStateOf<Results?>(null)
-        private set
-    var loadingLater by mutableStateOf(false)
-        private set
-    var loadingEarlier by mutableStateOf(false)
-        private set
-
-    /** The earliest time searched so far; asking for earlier journeys searches the hour before it. */
-    private var searchedFrom = startSeconds
-
-    suspend fun start() {
-        val plan = planner.plan(date, from, to, startSeconds, cityData.walks(city))
-        val journeys = plan?.journeys.orEmpty()
-        results = Results(journeys.filter { it.rides > 0 }, journeys.firstOrNull { it.rides == 0 }, plan?.searchedUntil, startSeconds)
-    }
-
-    /** Adds the journeys leaving after the last time searched. */
-    suspend fun loadLater() {
-        val current = results ?: return
-        val until = current.searchedUntil ?: return
-        if (loadingLater) return
-        loadingLater = true
-        try {
-            val started = System.currentTimeMillis()
-            val plan = planner.plan(date, from, to, until + 1, cityData.walks(city))
-            waitAtLeast(started)
-            // Walking all the way is listed once.
-            val later = plan?.journeys.orEmpty().filter { it.rides > 0 }
-            val latest = results ?: current
-            results = Results(distinctJourneys(latest.rides + later), latest.walk, plan?.searchedUntil, latest.start)
-        } finally {
-            loadingLater = false
-        }
-    }
-
-    /**
-     * Adds the journeys of the hour before the earliest time searched, above
-     * those listed. Returns how many it added, or null when there was nothing to do.
-     */
-    suspend fun loadEarlier(): Int? {
-        val current = results ?: return null
-        if (loadingEarlier || searchedFrom <= 0) return null
-        loadingEarlier = true
-        try {
-            val started = System.currentTimeMillis()
-            val firstRide = current.rides.firstOrNull()?.departure ?: searchedFrom
-            val earlierFrom = (searchedFrom - EARLIER_WINDOW_SECONDS).coerceAtLeast(0)
-            val plan = planner.plan(date, from, to, earlierFrom, cityData.walks(city))
-            waitAtLeast(started)
-            val earlier = plan?.journeys.orEmpty().filter { it.rides > 0 && it.departure < firstRide }
-            val latest = results ?: current
-            // The journeys on screen are kept in place by their keys as the new ones go in above them.
-            results = Results(distinctJourneys(earlier + latest.rides), latest.walk, latest.searchedUntil, latest.start)
-            searchedFrom = earlierFrom
-            return earlier.size
-        } finally {
-            loadingEarlier = false
-        }
-    }
-}
-
-/** The map of the journey the user asked to see, with the vehicles of its rides where they are now. */
-@Composable
-private fun ShownOnMap(
-    journey: Journey,
-    request: Screen.Journeys,
-    from: Endpoint,
-    to: Endpoint,
-    city: CityConfig,
-    map: OfflineMap?,
-    walks: WalkNetwork?,
-    liveTrips: LiveTrips?,
-    timetables: TimetableRepository,
-    live: LiveRepository,
-    onDismiss: () -> Unit,
-) {
-    // The paths of the rides are looked up before the map opens, so that it is drawn once, complete.
-    val shapes by produceState<Map<Long, List<GeoPoint>>?>(initialValue = null, journey) {
-        value = null
-        val ids =
-            journey.legs
-                .filterIsInstance<Leg.Ride>()
-                .mapNotNull { it.shapeId }
-                .distinct()
-        value = timetables.query { timetable -> ids.associateWith(timetable::shape) }.orEmpty()
-    }
-    // Where the vehicles of the journey's rides are now; fetched only while the map is open.
-    val vehicleFeed by remember(city) { live.vehicles(city) }.collectAsStateWithLifecycle(Live.Loading)
-    val vehicles = remember(vehicleFeed, journey, liveTrips) { journeyVehicles(journey, vehicleFeed, liveTrips) }
-    val shownShapes = shapes
-    if (map == null || shownShapes == null) return
-    JourneyMapDialog(
-        from = request.from.name,
-        to = request.to.name,
-        map = map,
-        journey = journey,
-        // A journey that begins or ends on board starts at the very stop, not in the middle of all its stands.
-        origin = (journey.legs.first() as? Leg.Ride)?.from?.location ?: from.location,
-        destination = (journey.legs.last() as? Leg.Ride)?.to?.location ?: to.location,
-        walks = walks,
-        shapes = shownShapes,
-        vehicles = vehicles,
-        timezone = city.timezone,
-        onDismiss = onDismiss,
-    )
 }
 
 /**
@@ -493,14 +316,6 @@ private fun JourneysHeader(
     WrappingTopBar(onBack) { RouteEnds(from, to) }
 }
 
-/** Lets a loading circle show for a moment at least, even when the search is quick, so that it reads as loading. */
-internal suspend fun waitAtLeast(started: Long) {
-    val remaining = MIN_LOADING_MILLIS - (System.currentTimeMillis() - started)
-    if (remaining > 0) delay(remaining)
-}
-
-private const val MIN_LOADING_MILLIS = 700L
-
 /** How far the list has to be pulled down before letting go loads earlier journeys. */
 private val PULL_THRESHOLD = 72.dp
 
@@ -515,75 +330,20 @@ private fun LoadingRow() {
 
 private const val LOADING_LATER = "loading-later"
 
-/** What tells journeys apart in the list: when and with which vehicles they go. */
-private fun journeyKey(journey: Journey): String =
-    journey.legs.joinToString("|") { leg ->
-        when (leg) {
-            is Leg.Ride -> "${leg.line.id}:${leg.departure}:${leg.from.id}"
-            is Leg.Walk -> "w:${leg.departure}:${leg.arrival}"
-        }
-    }
-
-/** [journeys] with the same journey listed only once, as searches over neighbouring times can both find it. */
-internal fun distinctJourneys(journeys: List<Journey>): List<Journey> = journeys.distinctBy(::journeyKey)
-
-/** How far back each pull for earlier journeys looks. */
-private const val EARLIER_WINDOW_SECONDS = 3_600
-
-/** The journey drawn on the city's map, over the whole screen. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun JourneyMapDialog(
-    from: String,
-    to: String,
-    map: OfflineMap,
-    journey: Journey,
-    origin: GeoPoint,
-    destination: GeoPoint,
-    walks: WalkNetwork?,
-    shapes: Map<Long, List<GeoPoint>>,
-    vehicles: List<JourneyVehicle>,
-    timezone: String,
-    onDismiss: () -> Unit,
-) {
-    FullScreenDialog(title = { RouteEnds(from, to) }, onDismiss = onDismiss, wrapTitle = true) {
-        JourneyMap(map, journey, origin, destination, from, to, walks, shapes, vehicles, timezone, Modifier.fillMaxSize())
-    }
-}
-
 private fun PlanPoint.toEndpoint() = Endpoint(GeoPoint(lat, lon), stopIds)
 
-/** The vehicles running the rides of [journey], by the latest [feed]. */
-private fun journeyVehicles(
-    journey: Journey?,
-    feed: Live<List<VehiclePosition>>,
-    trips: LiveTrips?,
-): List<JourneyVehicle> {
-    val positions = (feed as? Live.Ready)?.takeIf { it.isFresh() }?.value ?: return emptyList()
-    val now = System.currentTimeMillis() / 1000
-    return journey?.legs.orEmpty().filterIsInstance<Leg.Ride>().mapNotNull { ride ->
-        val trip = ride.trip ?: return@mapNotNull null
-        val vehicle =
-            positions.firstOrNull { vehicle ->
-                val running = vehicle.trip ?: return@firstOrNull false
-                running.tripId == trip.gtfsId &&
-                    (running.startDate == null || running.startDate?.toIntOrNull() == trip.serviceDate) &&
-                    // A vehicle that has not reported for a while is no guide to where it is.
-                    vehicle.timestamp.let { it == null || now - it <= VEHICLE_MAX_AGE_SECONDS }
-            } ?: return@mapNotNull null
-        JourneyVehicle(
-            id = vehicle.id,
-            line = ride.line,
-            headsign = ride.headsign,
-            position = vehicle.position,
-            label = vehicle.label,
-            measuredAt = vehicle.timestamp,
-            delay = trips?.delay(trip.gtfsId, trip.serviceDate, vehicle.currentStopSequence),
-        )
+/** Seconds from midnight of [date] to now in [timezone], as [secondsSince], refreshed while on screen. */
+@Composable
+internal fun rememberSecondsSince(
+    date: LocalDate,
+    timezone: String,
+): State<Int> =
+    produceState(initialValue = secondsSince(date, timezone), date, timezone) {
+        while (true) {
+            delay(CLOCK_REFRESH_MILLIS)
+            value = secondsSince(date, timezone)
+        }
     }
-}
-
-private const val VEHICLE_MAX_AGE_SECONDS = 5 * 60
 
 /** Seconds from midnight of [date] to now; negative before that day, above a day's worth after it. */
 private fun secondsSince(

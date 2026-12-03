@@ -3,12 +3,18 @@ package app.dojazd.routing
 import app.dojazd.model.Line
 import app.dojazd.model.Stop
 import app.dojazd.model.TripRef
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 /**
  * One way of getting from the origin to the destination. All times are seconds
  * since midnight of the date the network was built for; 86400 and above means
  * the following calendar day.
+ *
+ * It can be written out as JSON, to be handed to another screen; the names
+ * the legs are written under stay the same when the classes are renamed.
  */
+@Serializable
 data class Journey(
     val legs: List<Leg>,
 ) {
@@ -19,11 +25,14 @@ data class Journey(
     val rides: Int get() = legs.count { it is Leg.Ride }
 }
 
+@Serializable
 sealed interface Leg {
     val departure: Int
     val arrival: Int
 
     /** On foot. A null [from] or [to] stands for the journey's own origin or destination. */
+    @Serializable
+    @SerialName("walk")
     data class Walk(
         val from: Stop?,
         val to: Stop?,
@@ -31,6 +40,8 @@ sealed interface Leg {
         override val arrival: Int,
     ) : Leg
 
+    @Serializable
+    @SerialName("ride")
     data class Ride(
         val line: Line,
         val headsign: String,
@@ -51,6 +62,7 @@ sealed interface Leg {
 }
 
 /** A vehicle at a stop: the departure time, except at the stop where the passenger gets off. */
+@Serializable
 data class Call(
     val stop: Stop,
     val time: Int,

@@ -38,6 +38,7 @@ import app.dojazd.provider.CityConfig
 import app.dojazd.ui.screens.AlertsScreen
 import app.dojazd.ui.screens.CitySelectScreen
 import app.dojazd.ui.screens.HomeScreen
+import app.dojazd.ui.screens.JourneyScreen
 import app.dojazd.ui.screens.JourneysScreen
 import app.dojazd.ui.screens.LineAtStopScreen
 import app.dojazd.ui.screens.LineScreen
@@ -80,6 +81,20 @@ sealed interface Screen {
         /** The day to leave on, as days since 1970-01-01, with [seconds] after its midnight; both null to leave now. */
         val epochDay: Long? = null,
         val seconds: Int? = null,
+    ) : Screen
+
+    /**
+     * One [journey] found between [from] and [to], on the day [epochDay] (days
+     * since 1970-01-01) its times count from. [id] tells it apart in short, as the
+     * journey written out is too long to keep the screen's state under.
+     */
+    @Serializable
+    data class Journey(
+        val journey: app.dojazd.routing.Journey,
+        val from: PlanPoint,
+        val to: PlanPoint,
+        val epochDay: Long,
+        val id: String,
     ) : Screen
 
     /** The list of settings, or one [section] of them. */
@@ -171,13 +186,19 @@ private fun CityContent(
     val backStack = rememberSaveable(saver = backStackSaver) { mutableStateListOf(Screen.Home) }
     val stateHolder = rememberSaveableStateHolder()
 
+    // A screen taken off the stack leaves nothing behind: its saved state, and for a list of journeys, its search.
+    fun close(screen: Screen) {
+        stateHolder.removeState(screen.stateKey())
+        if (screen is Screen.Journeys) container.journeySearches.forget(screen)
+    }
+
     // Row ids change when a new timetable is imported, so deeper screens would point at the wrong rows.
     // Told apart by when it was imported, which holds across restarts of the app: a counter would start anew.
     var seenTimetable by rememberSaveable { mutableStateOf(status.stamp) }
     LaunchedEffect(status.stamp) {
         if (seenTimetable != status.stamp) {
             seenTimetable = status.stamp
-            backStack.drop(1).forEach { stateHolder.removeState(it.toString()) }
+            backStack.drop(1).forEach(::close)
             backStack.removeRange(1, backStack.size)
         }
     }
@@ -186,13 +207,15 @@ private fun CityContent(
     var forward by remember { mutableStateOf(true) }
 
     fun open(screen: Screen) {
+        // A second tap before the first has changed the screen would open it twice, for Back to close twice.
+        if (backStack.last() == screen) return
         forward = true
         backStack.add(screen)
     }
 
     fun back() {
         forward = false
-        if (backStack.size > 1) stateHolder.removeState(backStack.removeAt(backStack.lastIndex).toString())
+        if (backStack.size > 1) close(backStack.removeAt(backStack.lastIndex))
     }
 
     BackHandler(enabled = backStack.size > 1) { back() }
@@ -214,7 +237,7 @@ private fun CityContent(
         },
         label = "screen",
     ) { screen ->
-        stateHolder.SaveableStateProvider(key = screen.toString()) {
+        stateHolder.SaveableStateProvider(key = screen.stateKey()) {
             ScreenContent(screen, container, city, onOpen = ::open, onBack = ::back)
         }
     }
@@ -250,6 +273,19 @@ private fun ScreenContent(
                 city = city,
                 timetables = container.timetables,
                 planner = container.planner,
+                cityData = container.cityData,
+                live = container.live,
+                searches = container.journeySearches,
+                onOpen = onOpen,
+                onBack = onBack,
+            )
+        }
+
+        is Screen.Journey -> {
+            JourneyScreen(
+                screen = screen,
+                city = city,
+                timetables = container.timetables,
                 cityData = container.cityData,
                 live = container.live,
                 onBack = onBack,
@@ -325,6 +361,9 @@ private const val ENTER_MILLIS = 210
 
 /** Screens slide by this fraction of their width: enough to show the direction, not so much that it drags. */
 private const val SLIDE_SHARE = 10
+
+/** What the saved state of the screen is kept under: the screen written out, or for a journey, which would be long, its [Screen.Journey.id]. */
+private fun Screen.stateKey(): String = if (this is Screen.Journey) "Journey($id)" else toString()
 
 private val backStackSaver =
     listSaver<SnapshotStateList<Screen>, String>(

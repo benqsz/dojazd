@@ -8,18 +8,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,7 +30,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -96,9 +101,79 @@ private class EndMark(
 )
 
 /**
+ * How the camera frames what [show] puts in view, kept with the map's view (as
+ * its tag) for as long as the view lives.
+ */
+private class CameraFrame(
+    /** How much of the map's bottom a sheet over it hides, in pixels. */
+    val bottomInset: () -> Int,
+) {
+    /** How much of the map's top the status bar and controls over it hide, in pixels. */
+    var topInset = 0
+
+    /** The map, once it is ready. */
+    var map: MapLibreMap? = null
+
+    /** The room [show] left around what it framed last, in pixels: left, top, right and bottom, not counting the sheet. */
+    var room = IntArray(4)
+
+    /** A [show] that came before the view had a size, made as soon as it has one. */
+    var pending: (() -> Unit)? = null
+
+    /**
+     * What [show] framed last, for as long as the camera is not moved by hand or onto a place
+     * asked for (see [keepCamera]): the user's own view of the map is left alone.
+     */
+    var framed: Framed? = null
+
+    /**
+     * The part of [bottomInset] the camera keeps clear of, in a view [height]
+     * pixels tall. A sheet pulled up further covers the map instead of pushing
+     * what is framed into a sliver at the top.
+     */
+    fun cameraInset(height: Int) = bottomInset().coerceIn(0, (height * MAX_INSET_SHARE).toInt())
+}
+
+/**
+ * Keeps what is framed in the part of the map the sheet leaves in view: the
+ * camera moves in or out with the sheet so that all of it fits there. Once
+ * the user has moved the map, only its centre moves with the sheet.
+ */
+private fun CameraFrame.follow(view: MapView) {
+    val map = map ?: return
+    val framed = framed
+    if (framed != null && view.width > 0 && view.height > 0) {
+        map.frame(framed, view, this)
+        return
+    }
+    val (left, top, right, bottom) = room
+    map.moveCamera(
+        CameraUpdateFactory.paddingTo(left.toDouble(), top.toDouble(), right.toDouble(), (bottom + cameraInset(view.height)).toDouble()),
+    )
+}
+
+/** The box around the points the camera frames, and how far their labels reach above them and how wide they are, in pixels. */
+private class Framed(
+    val south: Double,
+    val north: Double,
+    val west: Double,
+    val east: Double,
+    val first: LatLng,
+    val labelHeight: Int,
+    val labelWidth: Int,
+)
+
+/**
  * The city's offline map. [onStyleReady] is called when the map can be drawn on
  * and moved: at first, after a change between the light and dark theme, and
  * whenever [contentKey] changes. [content] is laid over the map.
+ *
+ * [bottomInset] says how many pixels at the bottom a sheet over the map hides:
+ * the camera fits what [show] framed into what is left in view, moving in and
+ * out as the sheet moves (until the user moves the map, which then only keeps its
+ * centre clear of the sheet), and the map's attribution stays just above the
+ * sheet, as far up as the camera keeps clear.
+ * [topInset] is the same for the status bar and controls over the map's top.
  */
 @Composable
 fun OfflineMapView(
@@ -106,12 +181,17 @@ fun OfflineMapView(
     onStyleReady: (MapLibreMap, Style, MapView) -> Unit,
     modifier: Modifier = Modifier,
     contentKey: Any? = null,
+    bottomInset: () -> Int = { 0 },
+    topInset: Int = 0,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
     var failure by remember { mutableStateOf<String?>(null) }
     val currentOnStyleReady by rememberUpdatedState(onStyleReady)
+    val currentBottomInset by rememberUpdatedState(bottomInset)
+    val frame = remember { CameraFrame { currentBottomInset() } }
+    SideEffect { frame.topInset = topInset }
 
     // The style ships with the app; only the place of the map file on this device has to be filled in.
     val style =
@@ -141,6 +221,16 @@ fun OfflineMapView(
             MapView(context, options).apply {
                 onCreate(null)
                 addOnDidFailLoadingMapListener { message -> failure = message }
+                tag = frame
+                // A route asked for before the view was laid out is framed once the view knows its size.
+                addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+                    if (right > left && bottom > top) {
+                        frame.pending?.let { show ->
+                            frame.pending = null
+                            view.post(show)
+                        }
+                    }
+                }
             }
         }
 
@@ -199,12 +289,25 @@ fun OfflineMapView(
 
     LaunchedEffect(mapView, style, contentKey) {
         mapView.getMapAsync { libreMap ->
+            if (frame.map !== libreMap) {
+                frame.map = libreMap
+                // A map the user has moved is theirs to look at: the camera no longer goes back to the whole route.
+                libreMap.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) frame.framed = null
+                }
+            }
+            frame.follow(mapView)
             libreMap.restrictTo(map)
             libreMap.setStyle(Style.Builder().fromJson(style)) { loaded ->
                 failure = null
                 currentOnStyleReady(libreMap, loaded, mapView)
             }
         }
+    }
+
+    // Read on every frame of a drag, so only the camera moves and nothing is composed again.
+    LaunchedEffect(mapView) {
+        snapshotFlow { currentBottomInset() }.collect { frame.follow(mapView) }
     }
 
     Box(modifier) {
@@ -215,10 +318,14 @@ fun OfflineMapView(
             modifier =
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(Spacing.small)
+                    // Above the sheet, but no higher than the camera keeps clear: a sheet pulled up further covers it with the map.
+                    .offset { IntOffset(0, -frame.cameraInset(mapView.height)) }
+                    .padding(Spacing.extraSmall)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), MaterialTheme.shapes.extraSmall)
-                    .padding(horizontal = Spacing.small, vertical = Spacing.tiny),
-            style = MaterialTheme.typography.labelSmall,
+                    .padding(horizontal = Spacing.extraSmall),
+            // Not inside a Surface when the map takes the whole screen, so the colour is said here.
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = ATTRIBUTION_SIZE, lineHeight = ATTRIBUTION_LINE),
         )
         failure?.let { message ->
             Text(
@@ -252,11 +359,22 @@ class JourneyVehicle(
 )
 
 /**
+ * A stop or place to bring into view on the map, with its name written over it.
+ * Each one is brought into view once, when it is handed to the map: handing
+ * over another, even for the same place, brings that into view again.
+ */
+class MapFocus(
+    val point: GeoPoint,
+    val name: String,
+)
+
+/**
  * The map with one journey drawn on it: rides in the colours of their lines,
  * walks dashed, a dot at every stop the vehicles call at (tapping one shows its
  * name) and the [vehicles] of the rides where they are now. [origin] and
  * [destination] are the two ends of the journey, which the journey itself only
- * knows as "where the first walk starts".
+ * knows as "where the first walk starts". When [focus] is given, the camera
+ * moves in close on it.
  */
 @Composable
 fun JourneyMap(
@@ -275,6 +393,11 @@ fun JourneyMap(
     /** The city's time zone, for the time a vehicle's position is from. */
     timezone: String,
     modifier: Modifier = Modifier,
+    /** How much of the map's bottom a sheet over it hides, in pixels (see [OfflineMapView]). */
+    bottomInset: () -> Int = { 0 },
+    /** How much of the map's top the status bar and controls over it hide, in pixels. */
+    topInset: Int = 0,
+    focus: MapFocus? = null,
 ) {
     val colorsOf = rememberLineColorsArgb()
     val rideColors = journey.legs.filterIsInstance<Leg.Ride>().map { colorsOf(it.line) }
@@ -317,6 +440,9 @@ fun JourneyMap(
             return
         }
     var style by remember { mutableStateOf<Style?>(null) }
+    var ready by remember { mutableStateOf<MapLibreMap?>(null) }
+    // The view the map is shown in, which knows how its camera is framed.
+    val shownIn = remember { arrayOfNulls<MapView>(1) }
     val clickHandled = remember { arrayOfNulls<MapLibreMap>(1) }
     val currentLabelColors by rememberUpdatedState(labelColors)
     val currentRoute by rememberUpdatedState(route)
@@ -329,9 +455,13 @@ fun JourneyMap(
         map = map,
         modifier = modifier,
         contentKey = route,
+        bottomInset = bottomInset,
+        topInset = topInset,
         onStyleReady = { libreMap, loaded, view ->
             loaded.draw(route)
             style = loaded
+            shownIn[0] = view
+            ready = libreMap
             // The camera can only frame the route once the view has a size.
             view.post { libreMap.show(route.points, view, labelHeight = route.labelHeight) }
             if (clickHandled[0] !== libreMap) {
@@ -393,6 +523,29 @@ fun JourneyMap(
         current.getSourceAs<GeoJsonSource>(VEHICLES)?.setGeoJson(FeatureCollection.fromFeatures(features))
         // The details of the chosen vehicle move with it, and show its newest report.
         vehicles.firstOrNull { it.id == selectedVehicle }?.let { current.showVehicle(it, vehicleDetails(it), markers, labelColors) }
+    }
+
+    // Each focus handed over moves the camera once, when the map is ready for it.
+    LaunchedEffect(ready, focus) {
+        val libreMap = ready ?: return@LaunchedEffect
+        val place = focus ?: return@LaunchedEffect
+        val target = LatLng(place.point.lat, place.point.lon)
+        // The place asked for stays in view like a map moved by hand: the sheet moving later must not bring back the whole route.
+        shownIn[0]?.keepCamera()
+        libreMap.animateCamera(
+            CameraUpdateFactory.newLatLngZoom(target, maxOf(libreMap.cameraPosition.zoom, FOCUS_ZOOM)),
+            FOCUS_MILLIS,
+        )
+        val current = libreMap.style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+        // Its name takes the place of a vehicle's details, which would otherwise come back with the vehicle's next report.
+        selectedVehicle = null
+        // An end of the journey or a change has a label of its own, which the name stands above; any other stop has a dot.
+        val end = currentRoute.ends.firstOrNull { it.point == place.point }
+        if (end != null) {
+            current.showEndName(end, currentRoute.labelHeight, markers, currentLabelColors)
+        } else {
+            current.showPlaceName(place, markers, currentLabelColors)
+        }
     }
 }
 
@@ -461,10 +614,24 @@ private fun Style.showStopName(
         source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
         return
     }
+    showPlaceName(MapFocus(GeoPoint(point.latitude(), point.longitude()), name), markers, colors)
+}
+
+/** Writes the name of [place] above it, clear of the dot of a stop there. */
+private fun Style.showPlaceName(
+    place: MapFocus,
+    markers: MapMarkers,
+    colors: ArgbColors,
+) {
+    val source = getSourceAs<GeoJsonSource>(STOP_NAME) ?: return
     // Above the stop, clear of its dot, so that the route either side of it stays in view.
     val raise = markers.dp(STOP_DOT_RADIUS_DP + LABEL_SPACING_DP)
-    addImage(STOP_NAME_IMAGE, markers.label(name, colors.background, colors.content, raise = raise))
-    source.setGeoJson(Feature.fromGeometry(point).apply { addStringProperty(ANCHOR, Property.ICON_ANCHOR_BOTTOM) })
+    addImage(STOP_NAME_IMAGE, markers.label(place.name, colors.background, colors.content, raise = raise))
+    source.setGeoJson(
+        Feature.fromGeometry(Point.fromLngLat(place.point.lon, place.point.lat)).apply {
+            addStringProperty(ANCHOR, Property.ICON_ANCHOR_BOTTOM)
+        },
+    )
 }
 
 /** Writes the name of [end] just above the label that says which end it is, on the same side of it. */
@@ -747,27 +914,71 @@ private fun Style.draw(route: Route) {
     )
 }
 
-/** Moves the camera so that all of [points] are in view, with room around them. */
+/**
+ * Moves the camera so that all of [points] are in view, with room around them,
+ * in the part of the map a sheet over it leaves uncovered (see [OfflineMapView]).
+ * Before the view has a size, this waits until it has one.
+ */
 internal fun MapLibreMap.show(
     points: List<LatLng>,
     view: MapView,
     /** How far labels reach above the points, in pixels: that much more room is left at the top. */
     labelHeight: Int = 0,
+    /** How wide labels centred on the points are, in pixels: half of that is left at either side. */
+    labelWidth: Int = 0,
 ) {
-    if (points.isEmpty() || view.width == 0 || view.height == 0) return
-    val padding = minOf(view.width, view.height) / 12
+    if (points.isEmpty()) return
+    val frame = view.tag as? CameraFrame
+    if (view.width == 0 || view.height == 0) {
+        frame?.pending = { show(points, view, labelHeight, labelWidth) }
+        return
+    }
+    frame?.pending = null
+    val framed =
+        Framed(
+            south = points.minOf { it.latitude },
+            north = points.maxOf { it.latitude },
+            west = points.minOf { it.longitude },
+            east = points.maxOf { it.longitude },
+            first = points.first(),
+            labelHeight = labelHeight,
+            labelWidth = labelWidth,
+        )
+    frame?.framed = framed
+    frame(framed, view, frame)
+}
+
+/**
+ * Leaves the camera of the map in this view where it is put next: like a map the user has moved, it
+ * is no longer brought back to what [show] framed when the sheet moves, only kept clear of the sheet.
+ */
+internal fun MapView.keepCamera() {
+    (tag as? CameraFrame)?.framed = null
+}
+
+/** Moves the camera so that all of [framed] is in the part of [view] that [frame] says is left in view. */
+private fun MapLibreMap.frame(
+    framed: Framed,
+    view: MapView,
+    frame: CameraFrame?,
+) {
+    val inset = frame?.cameraInset(view.height) ?: 0
+    val topInset = (frame?.topInset ?: 0).coerceIn(0, (view.height - inset) / 3)
+    val height = view.height - inset - topInset
+    val padding = minOf(view.width, height) / 12
     // Never so much room that nothing is left for the route itself.
-    val top = (padding + labelHeight).coerceAtMost(view.height / 3)
-    val south = points.minOf { it.latitude }
-    val north = points.maxOf { it.latitude }
-    val west = points.minOf { it.longitude }
-    val east = points.maxOf { it.longitude }
+    val top = topInset + (padding + framed.labelHeight).coerceAtMost(height / 3)
+    val side = maxOf(padding, framed.labelWidth / 2).coerceAtMost(view.width / 4)
+    frame?.room = intArrayOf(side, top, side, padding)
+    // The padding stays with the camera, so that it can follow the sheet from here (see CameraFrame.follow).
+    moveCamera(CameraUpdateFactory.paddingTo(side.toDouble(), top.toDouble(), side.toDouble(), (padding + inset).toDouble()))
     val update =
-        if (north - south < TINY_DEGREES && east - west < TINY_DEGREES) {
+        if (framed.north - framed.south < TINY_DEGREES && framed.east - framed.west < TINY_DEGREES) {
             // Bounds without any extent cannot be framed.
-            CameraUpdateFactory.newLatLngZoom(points.first(), CLOSE_ZOOM)
+            CameraUpdateFactory.newLatLngZoom(framed.first, CLOSE_ZOOM)
         } else {
-            CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(north, east, south, west), padding, top, padding, padding)
+            val bounds = LatLngBounds.from(framed.north, framed.east, framed.south, framed.west)
+            CameraUpdateFactory.newLatLngBounds(bounds, side, top, side, padding + inset)
         }
     moveCamera(update)
 }
@@ -819,7 +1030,18 @@ private const val END_ORDER = 3
 private const val MIN_ZOOM = 9.0
 private const val EXTRA_ZOOM = 4.0
 private const val CLOSE_ZOOM = 15.0
+
+/** How close the camera comes to a stop brought into view, unless it is closer already, and how long it takes to get there. */
+private const val FOCUS_ZOOM = 16.0
+private const val FOCUS_MILLIS = 600
 private const val TINY_DEGREES = 0.0002
+
+/** The most of the map's height the camera keeps clear for a sheet over it. */
+private const val MAX_INSET_SHARE = 0.7
+
+/** The map's attribution is small print: it has to be there, not to be read at a glance. */
+private val ATTRIBUTION_SIZE = 9.sp
+private val ATTRIBUTION_LINE = 14.sp
 
 /**
  * The colour of pins and of the ends of a journey. The dark theme's primary

@@ -218,34 +218,21 @@ fun FullScreenDialog(
     title: @Composable () -> Unit,
     onDismiss: () -> Unit,
     onClose: () -> Unit = onDismiss,
-    /** Lets [title] take as many lines as it needs, where the standard bar would cut it short. */
-    wrapTitle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val close: @Composable () -> Unit = {
-        IconButton(onClick = onClose) {
-            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close))
-        }
-    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column {
                 // The dialog window is already laid out inside the system bars.
-                if (wrapTitle) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = TOP_BAR_HEIGHT)
-                                .padding(horizontal = Spacing.extraSmall, vertical = Spacing.small),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        close()
-                        Box(Modifier.weight(1f).padding(start = Spacing.extraSmall, end = Spacing.medium)) { title() }
-                    }
-                } else {
-                    TopAppBar(title = title, navigationIcon = close, windowInsets = WindowInsets(0, 0, 0, 0))
-                }
+                TopAppBar(
+                    title = title,
+                    navigationIcon = {
+                        IconButton(onClick = onClose) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.close))
+                        }
+                    },
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                )
                 content()
             }
         }

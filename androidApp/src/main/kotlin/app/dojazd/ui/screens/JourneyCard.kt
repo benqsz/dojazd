@@ -5,18 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -44,27 +38,47 @@ import app.dojazd.routing.Leg
 import app.dojazd.ui.LineBadge
 import app.dojazd.ui.LiveIcon
 import app.dojazd.ui.liveColor
-import app.dojazd.ui.theme.ControlSize
 import app.dojazd.ui.theme.IconSize
 import app.dojazd.ui.theme.Spacing
 import app.dojazd.ui.vehicleIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 
+/** One journey of the list: its [JourneySummary], tapped to open it. */
 @Composable
 internal fun JourneyCard(
     journey: Journey,
-    destination: String,
     /** True when its first vehicle has already left: it is shown faded, for reference only. */
     departed: Boolean,
     /** Seconds since midnight of the searched date. */
     nowSeconds: Int,
     /** What live data says about getting on a ride; null when it says nothing. */
     predict: (Leg.Ride) -> Prediction?,
-    expanded: Boolean,
     onClick: () -> Unit,
-    /** Null when the city has no map to show the journey on. */
-    onShowMap: (() -> Unit)?,
+) {
+    OutlinedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().alpha(if (departed) DEPARTED_ALPHA else 1f),
+    ) {
+        JourneySummary(journey, departed, nowSeconds, predict, Modifier.padding(Spacing.large))
+    }
+}
+
+/**
+ * A journey at a glance: when it leaves (and, after a walk, when to set off),
+ * the lines it takes, how long it takes and when it arrives, with live times
+ * where there are any.
+ */
+@Composable
+internal fun JourneySummary(
+    journey: Journey,
+    /** True when its first vehicle has already left. */
+    departed: Boolean,
+    /** Seconds since midnight of the searched date. */
+    nowSeconds: Int,
+    /** What live data says about getting on a ride; null when it says nothing. */
+    predict: (Leg.Ride) -> Prediction?,
+    modifier: Modifier = Modifier,
 ) {
     val firstRide = journey.legs.firstOrNull { it is Leg.Ride } as Leg.Ride?
     val lastRide = journey.legs.lastOrNull { it is Leg.Ride } as Leg.Ride?
@@ -73,66 +87,54 @@ internal fun JourneyCard(
     // A delay carries on along the trip, so the last vehicle's delay where it is boarded is the best guess at the arrival.
     val lastDelay = (lastRide?.let(predict) as? Prediction.Delay)?.seconds
     val cancelled = firstPrediction is Prediction.Cancelled || firstPrediction is Prediction.Skipped
-    OutlinedCard(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().alpha(if (departed) DEPARTED_ALPHA else 1f),
-    ) {
-        Column(Modifier.padding(Spacing.large), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-            // When to go out matters only for a journey near enough, one a day or more away is planned by its date,
-            // and only while the walk can still be made in time.
-            val setOff = journey.departure + (firstDelay ?: 0)
-            if (firstRide != null &&
-                journey.legs.first() is Leg.Walk &&
-                !departed &&
-                !cancelled &&
-                setOff - nowSeconds in -TOO_LATE_SECONDS until DAY_SECONDS
-            ) {
-                SetOff(leaves = setOff, nowSeconds = nowSeconds)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                LeavesIn(
-                    journey = journey,
-                    firstRide = firstRide,
-                    delay = firstDelay,
-                    departed = departed,
-                    cancelled = cancelled,
-                    nowSeconds = nowSeconds,
-                    modifier = Modifier.widthIn(min = LEAVES_WIDTH),
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { LegChain(journey) }
-                        Text(
-                            duration(journey.departure, journey.arrival),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    JourneyTimes(journey, firstRide, lastRide, firstDelay, lastDelay)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+        // When to go out matters only for a journey near enough, one a day or more away is planned by its date,
+        // and only while the walk can still be made in time.
+        val setOff = journey.departure + (firstDelay ?: 0)
+        if (firstRide != null &&
+            journey.legs.first() is Leg.Walk &&
+            !departed &&
+            !cancelled &&
+            setOff - nowSeconds in -TOO_LATE_SECONDS until DAY_SECONDS
+        ) {
+            SetOff(leaves = setOff, nowSeconds = nowSeconds)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+            LeavesIn(
+                journey = journey,
+                firstRide = firstRide,
+                delay = firstDelay,
+                departed = departed,
+                cancelled = cancelled,
+                nowSeconds = nowSeconds,
+                modifier = Modifier.widthIn(min = LEAVES_WIDTH),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { LegChain(journey) }
+                    Text(
+                        duration(journey.departure, journey.arrival),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
-            }
-
-            if (expanded) {
-                HorizontalDivider(Modifier.padding(vertical = Spacing.extraSmall))
-                Timeline(journey, destination, predict)
-                if (onShowMap != null) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        FilledTonalButton(
-                            onClick = onShowMap,
-                            modifier = Modifier.heightIn(min = ControlSize.compactButton),
-                            contentPadding = PaddingValues(horizontal = Spacing.large),
-                        ) {
-                            Icon(painterResource(R.drawable.ic_map), contentDescription = null, Modifier.size(IconSize.small))
-                            Spacer(Modifier.width(Spacing.small))
-                            Text(stringResource(R.string.show_on_map), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
+                JourneyTimes(journey, firstRide, lastRide, firstDelay, lastDelay)
             }
         }
     }
 }
+
+/** True when the first vehicle of [journey] has left by [nowSeconds], by live data where [predict] has any. */
+internal fun hasDeparted(
+    journey: Journey,
+    nowSeconds: Int,
+    predict: (Leg.Ride) -> Prediction?,
+): Boolean =
+    (journey.legs.firstOrNull { it is Leg.Ride } as Leg.Ride?)?.let { ride ->
+        val delay = (predict(ride) as? Prediction.Delay)?.seconds ?: 0
+        ride.departure + delay < nowSeconds
+    } ?: false
 
 /** The legs in a row: each line with the kind of vehicle it is, and the walks worth mentioning. */
 @OptIn(ExperimentalLayoutApi::class)

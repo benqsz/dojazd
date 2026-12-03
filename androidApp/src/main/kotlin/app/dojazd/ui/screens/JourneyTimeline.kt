@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +66,7 @@ import app.dojazd.ui.LiveIcon
 import app.dojazd.ui.LiveRow
 import app.dojazd.ui.lineColors
 import app.dojazd.ui.liveColor
+import app.dojazd.ui.map.MapFocus
 import app.dojazd.ui.theme.IconSize
 import app.dojazd.ui.theme.Spacing
 import kotlinx.coroutines.launch
@@ -79,13 +82,15 @@ private fun delayText(seconds: Int): String {
 }
 
 /** A piece of the line drawn down the left of the timeline: solid in a line's colour, or dotted for walking. */
-private class Segment(
+internal class Segment(
     val color: Color,
     val dotted: Boolean,
 )
 
 /** One row of the timeline: a time, the line beside it, and what happens there. */
-private class TimelineRow(
+internal class TimelineRow(
+    /** Tells the row apart from the others of its journey, as the key of a list item. */
+    val key: String,
     val time: String?,
     val above: Segment?,
     val below: Segment?,
@@ -97,16 +102,23 @@ private class TimelineRow(
     val liveTime: String? = null,
     /** Drawn on the line in place of a dot, such as the walker of a walk; null for none. */
     val icon: Int? = null,
+    /** The stop or place the row is at, which tapping the row shows on the map; null for a walk or a wait. */
+    val place: MapFocus? = null,
     val content: @Composable ColumnScope.() -> Unit,
 )
 
-/** The journey step by step: where to walk, where to get on and off, with times. */
+/**
+ * The journey step by step: where to walk, where to get on and off, with times,
+ * as rows to list one under another (see [timeline]). The journey ends at
+ * [destination], whose name is the last row after a final walk. Which rides
+ * show the stops they pass is remembered here.
+ */
 @Composable
-internal fun Timeline(
+internal fun timelineRows(
     journey: Journey,
-    destination: String,
+    destination: MapFocus,
     predict: (Leg.Ride) -> Prediction?,
-) {
+): List<TimelineRow> {
     val walkSegment = Segment(MaterialTheme.colorScheme.outline, dotted = true)
     val endColor = MaterialTheme.colorScheme.primary
     val rows = ArrayList<TimelineRow>()
@@ -119,6 +131,7 @@ internal fun Timeline(
             is Leg.Walk -> {
                 rows +=
                     TimelineRow(
+                        key = "walk-$index",
                         time = if (first) departureClock(leg.departure) else null,
                         above = if (first) null else walkSegment,
                         below = walkSegment,
@@ -139,6 +152,7 @@ internal fun Timeline(
                 if (!first && waitMinutes >= 1) {
                     rows +=
                         TimelineRow(
+                            key = "wait-$index",
                             time = null,
                             above = walkSegment,
                             below = walkSegment,
@@ -148,25 +162,29 @@ internal fun Timeline(
                 }
                 rows +=
                     TimelineRow(
+                        key = "board-$index",
                         time = departureClock(leg.departure),
                         above = if (first) null else walkSegment,
                         below = ride,
                         dot = color,
                         liveTime = delay?.let { departureClock(leg.departure + it) },
+                        place = leg.from.focus(),
                     ) {
                         Boarding(leg, prediction)
                         PassedStops(leg, open) { openRides = if (open) openRides - index else openRides + index }
                     }
                 if (open) {
                     // Each stop passed on the way gets its own dot on the line.
-                    for (call in leg.calls.subList(1, leg.calls.lastIndex)) {
+                    leg.calls.subList(1, leg.calls.lastIndex).forEachIndexed { callIndex, call ->
                         rows +=
                             TimelineRow(
+                                key = "pass-$index-$callIndex",
                                 time = departureClock(call.time),
                                 above = ride,
                                 below = ride,
                                 dot = color,
                                 minor = true,
+                                place = call.stop.focus(),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -180,11 +198,13 @@ internal fun Timeline(
                 }
                 rows +=
                     TimelineRow(
+                        key = "alight-$index",
                         time = arrivalClock(leg.arrival),
                         above = ride,
                         below = if (last) null else walkSegment,
                         dot = color,
                         liveTime = delay?.let { arrivalClock(leg.arrival + it) },
+                        place = leg.to.focus(),
                     ) {
                         // What is known is how the vehicle runs where it is boarded: a delay is a fair guess here too, anything else is not.
                         StopRow(leg.to, leg.alightOnRequest, prediction as? Prediction.Delay)
@@ -194,24 +214,65 @@ internal fun Timeline(
     }
     if (journey.legs.last() is Leg.Walk) {
         rows +=
-            TimelineRow(time = arrivalClock(journey.arrival), above = walkSegment, below = null, dot = endColor) {
+            TimelineRow(
+                key = "end",
+                time = arrivalClock(journey.arrival),
+                above = walkSegment,
+                below = null,
+                dot = endColor,
+                place = destination,
+            ) {
                 Text(
-                    destination,
+                    destination.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
                 )
             }
     }
-    Column { rows.forEach { TimelineItem(it) } }
+    return rows
+}
+
+private fun Stop.focus() = MapFocus(location, name)
+
+/**
+ * The [rows] of a timeline as items of a list, drawn on [background]. Tapping a
+ * row at a stop or place hands that to [onPlaceClick], when there is one.
+ */
+internal fun LazyListScope.timeline(
+    rows: List<TimelineRow>,
+    background: Color,
+    onPlaceClick: ((MapFocus) -> Unit)?,
+) {
+    items(rows, key = { it.key }) { row -> TimelineItem(row, background, onPlaceClick) }
 }
 
 @Composable
-private fun TimelineItem(row: TimelineRow) {
+private fun TimelineItem(
+    row: TimelineRow,
+    background: Color,
+    onPlaceClick: ((MapFocus) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     // A walk or a wait stands apart from the stops around it, with room above and below.
     val top = if (row.icon != null) Spacing.small else 0.dp
     val dotOffset = top + if (row.minor) 8.dp else 11.dp
     val dotY = with(LocalDensity.current) { dotOffset.toPx() }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+    val place = row.place
+    val showOnMap = stringResource(R.string.show_on_map)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(
+                if (place != null &&
+                    onPlaceClick != null
+                ) {
+                    Modifier.clickable(onClickLabel = showOnMap) { onPlaceClick(place) }
+                } else {
+                    Modifier
+                },
+            ).padding(horizontal = Spacing.large)
+            .height(IntrinsicSize.Min),
+    ) {
         val moved = row.liveTime != null && row.liveTime != row.time
         Column(Modifier.widthIn(min = TIME_WIDTH).padding(top = top + 1.dp)) {
             Text(
@@ -230,7 +291,6 @@ private fun TimelineItem(row: TimelineRow) {
                 )
             }
         }
-        val background = MaterialTheme.colorScheme.surface
         Box(Modifier.width(RAIL_WIDTH).fillMaxHeight()) {
             Canvas(Modifier.fillMaxSize()) {
                 val x = size.width / 2
