@@ -157,19 +157,19 @@
     <string name="places_edit">Edit</string>
     <string name="place_add">Add a favourite place</string>
     <string name="place_choose_address">Address of the place</string>
-    <string name="places_empty">No favourite places yet. Add one here, or from the search when planning a journey.</string>
+    <string name="places_empty">No favourite places yet.\nAdd in the search when planning a journey.</string>
     <string name="storage_internal">Internal storage</string>
     <string name="places_backup">Backup file</string>
-    <string name="places_backup_hint">Choose where to keep a backup file of your favourite places. Every change is written to it.</string>
+    <string name="places_backup_hint">Choose where to keep a backup file of your favourites: places, journeys and lines. Every change is written to it.</string>
     <string name="places_backup_on">The backup is kept up to date in this file</string>
-    <string name="places_backup_unreachable">The backup cannot be written; your places stay in the app</string>
+    <string name="places_backup_unreachable">The backup cannot be written; your favourites stay in the app</string>
     <string name="places_backup_off">Turn off</string>
     <string name="places_backup_failed">The backup cannot be written to this file</string>
     <string name="places_export">Export</string>
     <string name="places_import">Import</string>
-    <string name="places_exported">Favourite places written to the file</string>
+    <string name="places_exported">Favourites written to the file</string>
     <string name="places_export_failed">Could not write the file</string>
-    <string name="places_imported">Favourite places imported: %1$d</string>
+    <string name="places_imported">Favourites imported: %1$d</string>
     <string name="places_import_failed">Could not read the file</string>
 
     <string name="show_on_map">Show on map</string>
@@ -237,16 +237,16 @@
 
     <string name="api_docs">Operator’s API documentation</string>
     <string name="settings_history">History</string>
-    <string name="history_hint">Recent journeys, searches and favourite places are kept on this phone only.</string>
+    <string name="history_hint">Recent journeys, searches and favourites are kept on this phone only.</string>
     <string name="history_journeys">Recent journeys</string>
     <string name="history_journeys_hint">Listed under the journey planner</string>
     <string name="history_searches">Recent searches</string>
     <string name="history_searches_hint">Places chosen lately in the search</string>
-    <string name="history_places">Favourite places</string>
-    <string name="history_places_hint">The backup file, if there is one, is emptied too</string>
+    <string name="history_places">Favourites</string>
+    <string name="history_places_hint">Places, journeys and lines. The backup file, if there is one, is emptied too</string>
     <string name="history_journeys_confirm">Clear recent journeys?</string>
     <string name="history_searches_confirm">Clear recent searches?</string>
-    <string name="history_places_confirm">Delete all favourite places?</string>
+    <string name="history_places_confirm">Delete all favourite places, journeys and lines?</string>
     <string name="history_confirm_text">This cannot be undone.</string>
     <string name="settings_fetch_log">Network log</string>
     <plurals name="fetch_log_hint">
@@ -297,4 +297,36 @@
     <string name="widget_no_timetable">Open Dojazd and download the timetable first.</string>
     <string name="widget_other_city">This stop is in another city than the one chosen in the app. Tap to choose a stop.</string>
     <string name="widget_stop_gone">This stop is no longer in the timetable. Tap to choose another.</string>
+
+    <string name="planner_time_title">When</string>
+    <string name="planner_arrival_title">Arrival</string>
+    <string name="planner_arrive_by">Arrive by: %1$s</string>
+    <string name="journeys_arrival">Arrival: %1$s by %2$s</string>
+
+    <string name="favourite_add">Add to favourites</string>
+    <string name="favourite_remove">Remove from favourites</string>
+    <string name="planner_favourites">Favourite journeys</string>
+    <string name="lines_favourites">Favourites</string>
+
+    <string name="reminder_add">Remind me to set off</string>
+    <string name="reminder_set">Reminder: %1$s</string>
+    <string name="reminder_set_at_set_off">at set-off</string>
+    <string name="reminder_title">Set a reminder</string>
+    <string name="reminder_at_set_off">At the time to set off</string>
+    <string name="reminder_minutes_before">%1$d min before</string>
+    <string name="reminder_custom">Custom</string>
+    <string name="reminder_minutes_unit">min</string>
+    <string name="reminder_needs_exact">A reminder has to come on the minute, and for that the app needs leave to set exact alarms. Allow it to set a reminder.</string>
+    <string name="reminder_allow_exact">Allow exact alarms</string>
+    <string name="reminder_notifications_off">Dojazd cannot show notifications. Switch them on in the app’s settings to get the reminder.</string>
+    <string name="reminder_channel">Reminders to set off</string>
+    <string name="reminder_title_in">Set off in %1$d min</string>
+    <string name="reminder_title_now">Time to set off</string>
+    <string name="reminder_text_ride">departs at %4$s · line %2$s from %3$s\nto %1$s</string>
+    <string name="reminder_text_walk">on foot\nto %1$s</string>
+
+    <string name="settings_favourites">Favourites</string>
+    <string name="favourite_lines">Favourite lines</string>
+    <string name="favourite_journeys_empty">No favourite journeys yet.\nAdd in a list of journeys, with the star.</string>
+    <string name="favourite_lines_empty">No favourite lines yet.\nAdd in a line’s screen, with the star.</string>
 </resources>

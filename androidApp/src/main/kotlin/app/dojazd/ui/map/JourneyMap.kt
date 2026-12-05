@@ -1,9 +1,11 @@
 package app.dojazd.ui.map
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.RectF
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,6 +28,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -165,6 +169,55 @@ private class Framed(
 )
 
 /**
+ * The colour of the map's ground in the light or the [dark] style: what stands in for the map wherever it is
+ * not drawn yet. Read from the style itself, once for each, so that the two cannot drift apart.
+ */
+@Composable
+internal fun mapGround(dark: Boolean = LocalDarkTheme.current): Color {
+    val context = LocalContext.current
+    val fallback = MaterialTheme.colorScheme.surfaceContainer
+    return remember(dark) {
+        grounds[if (dark) 1 else 0] ?: run {
+            val colour =
+                GROUND_COLOUR.find(mapStyle(context, dark))?.groupValues?.get(1)?.let { hex ->
+                    try {
+                        Color(hex.toColorInt())
+                    } catch (e: IllegalArgumentException) {
+                        null
+                    }
+                }
+            colour?.also { grounds[if (dark) 1 else 0] = it } ?: fallback
+        }
+    }
+}
+
+/**
+ * The map's light or [dark] style as it ships with the app, with the place of the map file still to be
+ * filled in. Read once for each and kept: a map is opened many times over, and the style never changes.
+ */
+private fun mapStyle(
+    context: Context,
+    dark: Boolean,
+): String {
+    val index = if (dark) 1 else 0
+    return styles[index]
+        ?: context.assets
+            .open(if (dark) "map/style-dark.json" else "map/style-light.json")
+            .bufferedReader()
+            .use { it.readText() }
+            .also { styles[index] = it }
+}
+
+/** The styles read so far: the light one, then the dark one. */
+private val styles = arrayOfNulls<String>(2)
+
+/** The ground colours found so far: of the light style, then of the dark one. */
+private val grounds = arrayOfNulls<Color>(2)
+
+/** The first colour a style gives for its background, which is the layer under everything else. */
+private val GROUND_COLOUR = Regex(""""background-color"\s*:\s*"(#[0-9a-fA-F]{6})"""")
+
+/**
  * The city's offline map. [onStyleReady] is called when the map can be drawn on
  * and moved: at first, after a change between the light and dark theme, and
  * whenever [contentKey] changes. [content] is laid over the map.
@@ -197,12 +250,13 @@ fun OfflineMapView(
     // The style ships with the app; only the place of the map file on this device has to be filled in.
     val style =
         remember(dark, map) {
-            context.assets
-                .open(if (dark) "map/style-dark.json" else "map/style-light.json")
-                .bufferedReader()
-                .use { it.readText() }
-                .replace("{pmtiles}", "pmtiles://file://${map.file.absolutePath}")
+            mapStyle(context, dark).replace("{pmtiles}", "pmtiles://file://${map.file.absolutePath}")
         }
+
+    // What the map shows until its first picture is drawn, which takes a moment: the colour of its own ground, not
+    // the white the map library starts from, which would flash by every time a map opens.
+    val ground = mapGround(dark)
+    var drawn by remember { mutableStateOf(false) }
 
     val mapView =
         remember {
@@ -216,12 +270,19 @@ fun OfflineMapView(
                 MapLibreMapOptions
                     .createFromAttributes(context)
                     .textureMode(true)
+                    .foregroundLoadColor(ground.toArgb())
                     .logoEnabled(false)
                     .attributionEnabled(false)
                     .compassEnabled(false)
             MapView(context, options).apply {
                 onCreate(null)
-                addOnDidFailLoadingMapListener { message -> failure = message }
+                addOnDidFailLoadingMapListener { message ->
+                    failure = message
+                    drawn = true
+                }
+                addOnDidFinishRenderingMapListener { fully -> if (fully) drawn = true }
+                // Whatever keeps the map from ever saying it is drawn in full, it is not left covered once it has come to rest.
+                addOnDidBecomeIdleListener { drawn = true }
                 tag = frame
                 // A route asked for before the view was laid out is framed once the view knows its size.
                 addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
@@ -313,6 +374,9 @@ fun OfflineMapView(
 
     Box(modifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        // Over the map while it draws its first picture, then faded away, so that the map comes in rather than pops up.
+        val cover by animateFloatAsState(if (drawn) 0f else 1f, label = "map cover")
+        if (cover > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(ground))
         content()
         Text(
             stringResource(R.string.map_attribution),

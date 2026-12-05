@@ -87,6 +87,8 @@ sealed interface Screen {
         /** The day to leave on, as days since 1970-01-01, with [seconds] after its midnight; both null to leave now. */
         val epochDay: Long? = null,
         val seconds: Int? = null,
+        /** True when that time is the latest to arrive at, not the earliest to leave at. */
+        val arriveBy: Boolean = false,
     ) : Screen
 
     /**
@@ -292,7 +294,7 @@ private fun ScreenContent(
                 repository = container.timetables,
                 planner = container.planner,
                 cityData = container.cityData,
-                places = container.places,
+                favourites = container.favourites,
                 recentPlaces = container.recentPlaces,
                 recentJourneys = container.recentJourneys,
                 live = container.live,
@@ -308,6 +310,7 @@ private fun ScreenContent(
                 planner = container.planner,
                 cityData = container.cityData,
                 live = container.live,
+                favourites = container.favourites,
                 searches = container.journeySearches,
                 onOpen = onOpen,
                 onBack = onBack,
@@ -321,6 +324,7 @@ private fun ScreenContent(
                 timetables = container.timetables,
                 cityData = container.cityData,
                 live = container.live,
+                reminders = container.reminders,
                 onBack = onBack,
             )
         }
@@ -332,6 +336,7 @@ private fun ScreenContent(
                 repository = container.timetables,
                 cityData = container.cityData,
                 live = container.live,
+                favourites = container.favourites,
                 onOpen = onOpen,
                 onBack = onBack,
             )
@@ -375,7 +380,7 @@ private fun ScreenContent(
                 settings = container.settings,
                 repository = container.timetables,
                 cityData = container.cityData,
-                places = container.places,
+                favourites = container.favourites,
                 recentPlaces = container.recentPlaces,
                 recentJourneys = container.recentJourneys,
                 network = container.network,

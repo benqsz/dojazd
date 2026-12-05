@@ -16,6 +16,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dojazd.data.CityDataRepository
@@ -26,6 +27,7 @@ import app.dojazd.gtfs.serviceDayStart
 import app.dojazd.model.GeoPoint
 import app.dojazd.provider.CityConfig
 import app.dojazd.realtime.Prediction
+import app.dojazd.reminder.Reminders
 import app.dojazd.routing.Leg
 import app.dojazd.routing.WalkNetwork
 import app.dojazd.ui.LoadingBox
@@ -34,10 +36,12 @@ import app.dojazd.ui.Screen
 import app.dojazd.ui.WrappingTopBar
 import app.dojazd.ui.map.JourneyMap
 import app.dojazd.ui.map.MapFocus
+import app.dojazd.ui.map.mapGround
 import app.dojazd.ui.rememberJourneyVehicles
 import app.dojazd.ui.sheet.MapBackButton
 import app.dojazd.ui.sheet.MapWithSheet
 import app.dojazd.ui.sheet.SheetStop
+import app.dojazd.ui.sheet.mapCornerPadding
 import app.dojazd.ui.sheet.mapTopInset
 import app.dojazd.ui.sheet.rememberMapLookup
 import app.dojazd.ui.sheet.rememberMapSheetState
@@ -67,6 +71,7 @@ fun JourneyScreen(
     timetables: TimetableRepository,
     cityData: CityDataRepository,
     live: LiveRepository,
+    reminders: Reminders,
     onBack: () -> Unit,
 ) {
     val journey = screen.journey
@@ -87,6 +92,10 @@ fun JourneyScreen(
     val rows = timelineRows(journey, MapFocus(destination, screen.to.name), ::predict)
     val listState = rememberLazyListState()
     val mapLookup by rememberMapLookup(city, cityData)
+    // The reminder to set off: in the corner across from the way back, over the map or in the top bar.
+    val reminder: @Composable (Boolean, Modifier) -> Unit = { overMap, modifier ->
+        JourneyReminder(screen.id, journey, screen.to.name, midnight, nowSeconds, reminders, overMap, modifier)
+    }
 
     // Until it is known whether the city's map opens, there is nothing to lay out.
     if (city.map != null && mapLookup == null) {
@@ -98,7 +107,9 @@ fun JourneyScreen(
     if (map == null) {
         val background = MaterialTheme.colorScheme.background
         Scaffold(
-            topBar = { WrappingTopBar(onBack) { RouteEnds(screen.from.name, screen.to.name) } },
+            topBar = {
+                WrappingTopBar(onBack, actions = { reminder(false, Modifier) }) { RouteEnds(screen.from.name, screen.to.name) }
+            },
             containerColor = background,
         ) { padding ->
             LazyColumn(
@@ -136,7 +147,7 @@ fun JourneyScreen(
             Box(Modifier.fillMaxSize()) {
                 val shown = guides
                 if (shown == null) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
+                    Box(Modifier.fillMaxSize().background(mapGround()))
                 } else {
                     JourneyMap(
                         map = map,
@@ -157,6 +168,7 @@ fun JourneyScreen(
                 }
                 // The screen's only way back besides the system's.
                 MapBackButton(onBack)
+                reminder(true, Modifier.align(Alignment.TopEnd).mapCornerPadding())
             }
         },
         // With the sheet down, when to leave and by which lines stay in view under the map.

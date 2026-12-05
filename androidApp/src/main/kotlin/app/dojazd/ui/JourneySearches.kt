@@ -16,13 +16,14 @@ import kotlinx.datetime.LocalDate
 /**
  * What has been found so far; [searchedUntil] is where a search for later journeys continues.
  * Walking all the way, when offered, is kept apart in [walk] and listed once. [start] is
- * the time searched from.
+ * the time searched from, or with [arriveBy], the time to arrive by.
  */
 internal class Results(
     val rides: List<Journey>,
     val walk: Journey?,
     val searchedUntil: Int?,
     val start: Int,
+    val arriveBy: Boolean = false,
 ) {
     val journeys: List<Journey> =
         run {
@@ -34,6 +35,9 @@ internal class Results(
                 rides.isEmpty() -> listOf(walk)
 
                 walk.arrival - walk.departure >= WALK_MAX_SECONDS -> rides
+
+                // Listed by when they leave, and the walk can leave last of all.
+                arriveBy -> rides + walk
 
                 // Something leaves soon: that comes first, walking right after it.
                 firstVehicle != null && firstVehicle - start <= SOON_SECONDS -> listOf(rides.first(), walk) + rides.drop(1)
@@ -90,7 +94,9 @@ private const val LOAD_FACTOR = 0.75f
 /**
  * One search for journeys and what it has found so far. It starts at the time
  * asked for; journeys leaving later or earlier are added when the user reaches
- * for them, and those already listed stay where they are.
+ * for them, and those already listed stay where they are. With [arriveBy] the
+ * time is the one to arrive by: the search finds the last journeys that make it,
+ * and only earlier ones can be added.
  */
 internal class JourneySearch(
     private val planner: PlannerRepository,
@@ -100,6 +106,7 @@ internal class JourneySearch(
     private val from: Endpoint,
     private val to: Endpoint,
     private val startSeconds: Int,
+    private val arriveBy: Boolean = false,
 ) {
     var results by mutableStateOf<Results?>(null)
         private set
@@ -118,10 +125,18 @@ internal class JourneySearch(
     val needsStart: Boolean get() = results == null || failed
 
     suspend fun start() {
-        val plan = planner.plan(date, from, to, startSeconds, cityData.walks(city))
+        val plan = planner.plan(date, from, to, startSeconds, cityData.walks(city), arriveBy)
         failed = plan == null
         val journeys = plan?.journeys.orEmpty()
-        results = Results(journeys.filter { it.rides > 0 }, journeys.firstOrNull { it.rides == 0 }, plan?.searchedUntil, startSeconds)
+        searchedFrom = plan?.searchedFrom ?: startSeconds
+        results =
+            Results(
+                rides = journeys.filter { it.rides > 0 },
+                walk = journeys.firstOrNull { it.rides == 0 },
+                searchedUntil = plan?.searchedUntil,
+                start = startSeconds,
+                arriveBy = arriveBy,
+            )
     }
 
     /** Adds the journeys leaving after the last time searched. */
@@ -137,7 +152,7 @@ internal class JourneySearch(
             // Walking all the way is listed once.
             val later = plan?.journeys.orEmpty().filter { it.rides > 0 }
             val latest = results ?: current
-            results = Results(distinctJourneys(latest.rides + later), latest.walk, plan?.searchedUntil, latest.start)
+            results = Results(distinctJourneys(latest.rides + later), latest.walk, plan?.searchedUntil, latest.start, latest.arriveBy)
         } finally {
             loadingLater = false
         }
@@ -157,10 +172,14 @@ internal class JourneySearch(
             val earlierFrom = (searchedFrom - EARLIER_WINDOW_SECONDS).coerceAtLeast(0)
             val plan = planner.plan(date, from, to, earlierFrom, cityData.walks(city))
             waitAtLeast(started)
-            val earlier = plan?.journeys.orEmpty().filter { it.rides > 0 && it.departure < firstRide }
+            // This search is one for journeys leaving from a time on, so those of it that come too late are left out here.
+            val earlier =
+                plan?.journeys.orEmpty().filter {
+                    it.rides > 0 && it.departure < firstRide && (!arriveBy || it.arrival <= startSeconds)
+                }
             val latest = results ?: current
             // The journeys on screen are kept in place by their keys as the new ones go in above them.
-            results = Results(distinctJourneys(earlier + latest.rides), latest.walk, latest.searchedUntil, latest.start)
+            results = Results(distinctJourneys(earlier + latest.rides), latest.walk, latest.searchedUntil, latest.start, latest.arriveBy)
             searchedFrom = earlierFrom
             return earlier.size
         } finally {

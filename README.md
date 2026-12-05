@@ -9,11 +9,9 @@ Open-source Polish public transport app: timetables, live departures, a vehicle 
 
 ## Principles
 
-- **No account, no server, works offline.** The app talks directly to the transit operator's open data; there is no Dojazd backend, and every request the app makes is listed in its settings. The timetable is kept on the device and the city's addresses, map and streets ship with the app, so journeys are planned, addresses searched, walks measured and the map drawn without a connection. In offline mode the app never goes online at all: you import the timetable from a file.
-- **Live data only when you look at it.** Delays, vehicle positions and alerts are fetched from the operator's GTFS-RT feeds only while a screen shows them, never in the background. They add to the timetable; without them the app shows scheduled times. They can be switched off in the settings.
-- **Your places stay on your phone.** Favourite places (home, work and the like) live in a local JSON file. Cloud backup is disabled; you can export and import the file yourself. Your location is read from the phone's own location service, only when you choose "My location", and never leaves the device.
+- **No account, no server, works offline.** The app talks directly to the transit operator's open data: there is no Dojazd backend, and every request it makes is listed in the settings. The timetable is kept on the phone and the city's addresses, map and streets ship with the app, so planning a journey, searching and the map need no connection. In offline mode the app never goes online at all: you import the timetable from a file. What you save stays on the phone too: favourite places, journeys and lines live in a local file that you can export and import yourself, cloud backup is off, and your location is read only when you choose "My location" and never leaves the device.
+- **Live data only when you look at it.** Delays, vehicle positions and alerts are fetched from the operator's GTFS-RT feeds only while a screen shows them. The one exception is a home screen widget, which refreshes its delays about every quarter of an hour. Without live data the app shows scheduled times, and it can be switched off in the settings.
 - **Open source only.** No Google Play Services, no analytics, no crash reporting to third parties.
-- **Local notifications only.** Departure reminders and get-off alerts are scheduled on the device. Server push (UnifiedPush/FCM) was considered and dropped: it would need a backend and would only make disruption alerts arrive a few minutes sooner.
 - **No ticket sales.** They require contracts with the city and a payment operator.
 
 ## Supported cities
@@ -22,24 +20,16 @@ Open-source Polish public transport app: timetables, live departures, a vehicle 
 
 A city that publishes its timetable as GTFS can be added without writing code: see [Adding a city](Add_city.md).
 
-## Roadmap
-
-1. **Local notifications**: departure reminders, trip mode, watched lines, commute windows and a widget.
-2. **More cities**
-3. **Google Play**
-4. **Accrescent**
-5. **iOS**
-
 ## Build
 
 Requires a JDK to start Gradle and the Android SDK. The build runs on JDK 25.
 
 ```sh
 gradlew check                          # test, check formatting, lint and library boundaries
-gradlew build                          # the same, and every kind of APK built as well
-gradlew spotlessApply                  # format the code
+gradlew build                          # build APK
+gradlew spotlessApply                  # format code
 gradlew :androidApp:installDebug       # install on a connected device or emulator
-gradlew :androidApp:installOptimized   # the release build signed with the debug key
+gradlew :androidApp:installOptimized   # release build signed with debug key
 ```
 
 ## Signing certificate

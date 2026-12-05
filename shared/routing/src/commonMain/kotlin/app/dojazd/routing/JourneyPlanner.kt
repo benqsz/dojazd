@@ -17,9 +17,16 @@ class Plan(
     val journeys: List<Journey>,
     /**
      * Departures up to this moment have been searched; a search for later
-     * journeys continues right after it. Null when no vehicle leaves the origin any more.
+     * journeys continues right after it. Null when no vehicle leaves the origin any more,
+     * and when the journeys were asked to arrive by a time: later ones would be late.
      */
     val searchedUntil: Int?,
+    /**
+     * Departures from this moment on have been searched, when that is not the
+     * moment asked for: a search for journeys arriving by a time works its way back
+     * from it, as far as it needs to. Null otherwise.
+     */
+    val searchedFrom: Int? = null,
 )
 
 /**
@@ -51,6 +58,8 @@ class JourneyPlanner(
         val windowSeconds: Int = 3_600,
         /** ...and at least this many distinct departure times, so that a search at night still finds the first morning runs. */
         val minDepartureTimes: Int = 20,
+        /** A search for journeys arriving by a time goes back until it has found this many. */
+        val minArrivingBy: Int = 4,
     )
 
     /**
@@ -89,20 +98,50 @@ class JourneyPlanner(
             raptor.search(searched).filterTo(journeys) { it.departure <= until }
         }
 
-        if (walk != null) {
-            // Walking can start at any time, so a journey that takes as long is never the better choice.
-            journeys.removeAll { it.arrival - it.departure >= walk.arrival - walk.departure }
-            journeys += walk
+        return Plan(journeys.offeredBeside(walk), searchedUntil)
+    }
+
+    /** These rides and walking all the way, when that is offered, as a plan lists them: the ones worth taking, by when they leave. */
+    private fun List<Journey>.offeredBeside(walk: Journey?): List<Journey> {
+        // Walking can start at any time, so a journey that takes as long is never the better choice.
+        val worthIt = if (walk == null) this else filter { it.arrival - it.departure < walk.arrival - walk.departure } + walk
+        return worthIt
+            .withoutDominated()
+            .withoutPointlessChanges()
+            .sortedWith(compareBy({ it.departure }, { it.arrival }))
+    }
+
+    /**
+     * The journeys that reach [to] by [latestArrival], those leaving latest: the
+     * departures before it are searched from the last one back, a batch at a time,
+     * until enough journeys arrive in time or [ARRIVE_BY_HORIZON_SECONDS] is behind.
+     */
+    fun planArrivingBy(
+        from: Endpoint,
+        to: Endpoint,
+        latestArrival: Int,
+    ): Plan {
+        val measurer = walks?.Measurer()
+        val walk =
+            directWalkSeconds(from, to, measurer)?.let {
+                Journey(listOf(Leg.Walk(from = null, to = null, departure = latestArrival - it, arrival = latestArrival)))
+            }
+        if (walk != null && walk.arrival - walk.departure <= options.walkOnlySeconds) return Plan(listOf(walk), searchedUntil = null)
+
+        val raptor = Raptor(network, stopsNear(from, measurer), stopsNear(to, measurer), options.maxRides, options.changeSeconds)
+        val earliest = (latestArrival - ARRIVE_BY_HORIZON_SECONDS).coerceAtLeast(0)
+        val times = raptor.departureTimes(earliest, latestArrival)
+        val journeys = ArrayList<Journey>()
+        // The departures from this one on are searched already; they are taken latest first, as the search needs them.
+        var searched = times.size
+        while (searched > 0 && journeys.size < options.minArrivingBy) {
+            val next = (searched - options.minDepartureTimes).coerceAtLeast(0)
+            val batch = IntArray(searched - next) { times[searched - 1 - it] }
+            raptor.search(batch).filterTo(journeys) { it.arrival <= latestArrival }
+            searched = next
         }
 
-        return Plan(
-            journeys =
-                journeys
-                    .withoutDominated()
-                    .withoutPointlessChanges()
-                    .sortedWith(compareBy({ it.departure }, { it.arrival })),
-            searchedUntil = searchedUntil,
-        )
+        return Plan(journeys.offeredBeside(walk), searchedUntil = null, searchedFrom = if (searched > 0) times[searched] else earliest)
     }
 
     /** How long walking all the way takes, or null when it is too far to offer. */
@@ -182,6 +221,9 @@ class JourneyPlanner(
     private companion object {
         const val SEARCH_HORIZON_SECONDS = 24 * 3_600
         const val LOOKAHEAD_SECONDS = 1_800
+
+        /** A journey that leaves earlier than this before the time to arrive by is not what was asked for. */
+        const val ARRIVE_BY_HORIZON_SECONDS = 6 * 3_600
         const val FALLBACK_STOPS = 3
         const val FALLBACK_MAX_METERS = 3_000.0
     }

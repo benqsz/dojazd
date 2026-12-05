@@ -57,8 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dojazd.R
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.OfflineMap
-import app.dojazd.data.PlacesRepository
 import app.dojazd.data.RecentPlace
 import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.data.TimetableRepository
@@ -136,7 +136,7 @@ fun PlacePickerDialog(
     city: CityConfig,
     timetables: TimetableRepository,
     cityData: CityDataRepository,
-    places: PlacesRepository,
+    favourites: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
     onPick: (PlanPoint) -> Unit,
     onDismiss: () -> Unit,
@@ -158,7 +158,7 @@ fun PlacePickerDialog(
             locator = locator,
             onLocate = { state.located = it },
         )
-        PlacePickerResults(state, title, city, timetables, cityData, places, recentPlaces, onPick, Modifier.fillMaxSize(), onEditPlaces)
+        PlacePickerResults(state, title, city, timetables, cityData, favourites, recentPlaces, onPick, Modifier.fillMaxSize(), onEditPlaces)
     }
 }
 
@@ -177,7 +177,7 @@ fun PlacePickerResults(
     city: CityConfig,
     timetables: TimetableRepository,
     cityData: CityDataRepository,
-    places: PlacesRepository,
+    favourites: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
     onPick: (PlanPoint) -> Unit,
     modifier: Modifier = Modifier,
@@ -194,7 +194,7 @@ fun PlacePickerResults(
     fun addFavourite(point: PlanPoint) {
         addingFavourite = false
         query = ""
-        saving = Place(places.newId(), point.name, address = point.name, location = GeoPoint(point.lat, point.lon))
+        saving = Place(favourites.newId(), point.name, address = point.name, location = GeoPoint(point.lat, point.lon))
     }
 
     /** Hands the choice back without remembering it, or makes it a favourite place while adding one. */
@@ -215,7 +215,7 @@ fun PlacePickerResults(
         onPick(point)
     }
 
-    val saved by places.places.collectAsState()
+    val saved by favourites.places.collectAsState()
     // Places saved while in another city would only be in the way here.
     val matchingSaved =
         remember(saved, key, city.id) {
@@ -269,7 +269,7 @@ fun PlacePickerResults(
             initialIcon = draft.icon,
             address = draft.address,
             onSave = { name, icon ->
-                places.save(draft.copy(name = name, icon = icon))
+                favourites.save(draft.copy(name = name, icon = icon))
                 saving = null
                 context.showMessage(savedMessage)
             },
@@ -343,7 +343,7 @@ fun PlacePickerResults(
             foundStops,
             onPick = { pick(it, RecentPlace.Kind.STOP) },
             // A stop has no address of its own; its name says where it is.
-            onSave = { saving = Place(places.newId(), it.name, address = it.name, location = it.center) },
+            onSave = { saving = Place(favourites.newId(), it.name, address = it.name, location = it.center) },
         )
         if (found.isNotEmpty()) {
             item(key = "addresses-header") { SectionHeader(stringResource(R.string.places_addresses), Modifier.sectionHeaderPadding()) }
@@ -351,7 +351,7 @@ fun PlacePickerResults(
         addressResults(
             found,
             onPick = ::pick,
-            onSave = { saving = Place(places.newId(), it.name, address = it.address(), location = it.location) },
+            onSave = { saving = Place(favourites.newId(), it.name, address = it.address(), location = it.location) },
         )
         if (key.isNotEmpty() && matchingSaved.isEmpty() && foundStops.isEmpty() && found.isEmpty()) {
             item(key = "nothing") {

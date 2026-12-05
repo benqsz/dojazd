@@ -57,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dojazd.R
 import app.dojazd.data.CityDataRepository
-import app.dojazd.data.PlacesRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.PlannerRepository
 import app.dojazd.data.RecentJourney
 import app.dojazd.data.RecentJourneysRepository
@@ -69,6 +69,7 @@ import app.dojazd.gtfs.LocalMoment
 import app.dojazd.model.GeoPoint
 import app.dojazd.provider.CityConfig
 import app.dojazd.storage.Place
+import app.dojazd.ui.Choices
 import app.dojazd.ui.PlanPoint
 import app.dojazd.ui.ROUTE_END_ICON
 import app.dojazd.ui.RouteText
@@ -82,6 +83,8 @@ import app.dojazd.ui.rememberTimetableVersion
 import app.dojazd.ui.theme.ControlSize
 import app.dojazd.ui.theme.IconSize
 import app.dojazd.ui.theme.Spacing
+import app.dojazd.ui.toFavourite
+import app.dojazd.ui.toRecent
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -97,7 +100,7 @@ fun PlannerTab(
     repository: TimetableRepository,
     planner: PlannerRepository,
     cityData: CityDataRepository,
-    places: PlacesRepository,
+    favourites: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
     recentJourneys: RecentJourneysRepository,
     onOpen: (Screen) -> Unit,
@@ -111,6 +114,8 @@ fun PlannerTab(
     // A negative day means "leave now".
     var day by rememberSaveable { mutableIntStateOf(NOW) }
     var seconds by rememberSaveable { mutableIntStateOf(0) }
+    // Whether the time chosen is the one to arrive by; leaving now is always a departure.
+    var arriveBy by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf<Picking?>(null) }
     var choosingTime by rememberSaveable { mutableStateOf(false) }
 
@@ -119,8 +124,15 @@ fun PlannerTab(
     // Getting the timetable ready takes a moment; start while the user is still filling in the form.
     LaunchedEffect(version, date) { planner.prepare(date, cityData.walks(city)) }
 
-    val recent by recentJourneys.of(city.id).collectAsState()
-    val saved by places.places.collectAsState()
+    val allFavourites by favourites.journeys.collectAsState()
+    val favouriteJourneys = remember(allFavourites, city.id) { allFavourites.filter { it.cityId == city.id } }
+    val allRecent by recentJourneys.of(city.id).collectAsState()
+    // A favourite searched again is listed once, among the favourites.
+    val recent =
+        remember(allRecent, favouriteJourneys) {
+            allRecent.filter { journey -> favouriteJourneys.none { it.sameAs(journey.toFavourite(city.id)) } }
+        }
+    val saved by favourites.places.collectAsState()
     val stops by rememberStopGroups(repository)
     val locator = rememberLocator(city)
     val myLocation = stringResource(R.string.my_location)
@@ -138,6 +150,7 @@ fun PlannerTab(
                 to = destination,
                 epochDay = if (day == NOW) null else date.toEpochDays(),
                 seconds = if (day == NOW) null else seconds,
+                arriveBy = day != NOW && arriveBy,
             ),
         )
     }
@@ -240,7 +253,7 @@ fun PlannerTab(
                     city = city,
                     timetables = repository,
                     cityData = cityData,
-                    places = places,
+                    favourites = favourites,
                     recentPlaces = recentPlaces,
                     onPick = { point ->
                         if (which == Picking.FROM) {
@@ -255,7 +268,7 @@ fun PlannerTab(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     onEditPlaces = {
                         picking = null
-                        onOpen(Screen.Settings(SettingsSection.PLACES))
+                        onOpen(Screen.Settings(SettingsSection.FAVOURITES))
                     },
                 )
             }
@@ -272,6 +285,7 @@ fun PlannerTab(
                     label = if (day > 0) "${dayLabel(date, day)} ${GtfsTime.format(seconds)}" else null,
                     day = day,
                     seconds = seconds,
+                    arriveBy = arriveBy,
                     timezone = city.timezone,
                     onClick = { choosingTime = true },
                 )
@@ -286,8 +300,21 @@ fun PlannerTab(
                     Text(stringResource(R.string.planner_search))
                 }
 
+                if (favouriteJourneys.isNotEmpty()) {
+                    SavedJourneys(
+                        title = stringResource(R.string.planner_favourites),
+                        icon = R.drawable.ic_star,
+                        journeys = remember(favouriteJourneys) { favouriteJourneys.map { it.toRecent() } },
+                        saved = saved,
+                        myLocation = myLocation,
+                        locatingFor = locatingFor.takeIf { locator.locating },
+                        onClick = { if (!locator.locating) searchAgain(it) },
+                    )
+                }
                 if (recent.isNotEmpty()) {
-                    RecentJourneys(
+                    SavedJourneys(
+                        title = stringResource(R.string.planner_recent),
+                        icon = R.drawable.ic_history,
                         journeys = recent,
                         saved = saved,
                         myLocation = myLocation,
@@ -305,13 +332,16 @@ fun PlannerTab(
             initialDay = day.coerceAtLeast(0),
             // Opening the dialog from "now" starts at the current time.
             initialSeconds = if (day == NOW) LocalMoment.now(city.timezone).secondsOfDay else seconds,
-            onConfirm = { chosenDay, chosenSeconds ->
+            initialArriveBy = day != NOW && arriveBy,
+            onConfirm = { chosenDay, chosenSeconds, chosenArriveBy ->
                 day = chosenDay
                 seconds = chosenSeconds
+                arriveBy = chosenArriveBy
                 choosingTime = false
             },
             onNow = {
                 day = NOW
+                arriveBy = false
                 choosingTime = false
             },
             onDismiss = { choosingTime = false },
@@ -334,12 +364,16 @@ private fun RecentPlace.toPlanPoint(
     return if (stop != null) PlanPoint(stop.name, stop.center.lat, stop.center.lon, stop.stopIds) else PlanPoint(name, lat, lon)
 }
 
-/** One button for when: "Now" with the time it is, the time alone today, or [label] with the day on another day. */
+/**
+ * One button for when: "Now" with the time it is, the time alone today, or [label] with the day on another day.
+ * With [arriveBy], that time is said to be the one to arrive by.
+ */
 @Composable
 private fun DepartureChip(
     label: String?,
     day: Int,
     seconds: Int,
+    arriveBy: Boolean,
     timezone: String,
     onClick: () -> Unit,
 ) {
@@ -353,11 +387,12 @@ private fun DepartureChip(
         selected = day != NOW,
         onClick = onClick,
         label = {
+            val time = label ?: GtfsTime.format(seconds)
             Text(
                 when {
                     day == NOW -> stringResource(R.string.planner_now_at, GtfsTime.format(clock))
-                    label != null -> label
-                    else -> GtfsTime.format(seconds)
+                    arriveBy -> stringResource(R.string.planner_arrive_by, time)
+                    else -> time
                 },
             )
         },
@@ -365,9 +400,12 @@ private fun DepartureChip(
     )
 }
 
-/** The journeys searched for lately, each to be searched again with one tap. */
+/** Journeys to search again with one tap, under [title]: the favourites, or those searched for lately. */
 @Composable
-private fun RecentJourneys(
+private fun SavedJourneys(
+    title: String,
+    /** What stands before each of them, telling the two lists apart. */
+    icon: Int,
     journeys: List<RecentJourney>,
     saved: List<Place>,
     myLocation: String,
@@ -376,10 +414,11 @@ private fun RecentJourneys(
     onClick: (RecentJourney) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.medium)) {
-        SectionHeader(stringResource(R.string.planner_recent), Modifier.padding(top = Spacing.medium))
+        SectionHeader(title, Modifier.padding(top = Spacing.medium))
         Column {
             for (journey in journeys) {
-                RecentJourneyRow(
+                SavedJourneyRow(
+                    icon = icon,
                     from = journey.from.shownName(myLocation),
                     to = journey.to.shownName(myLocation),
                     fromIcon = journey.from.favouriteIn(saved),
@@ -393,7 +432,8 @@ private fun RecentJourneys(
 }
 
 @Composable
-private fun RecentJourneyRow(
+private fun SavedJourneyRow(
+    icon: Int,
     from: String,
     to: String,
     fromIcon: Int?,
@@ -411,7 +451,7 @@ private fun RecentJourneyRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.large),
     ) {
-        Icon(painterResource(R.drawable.ic_history), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         RouteText(
             from,
             to,
@@ -624,12 +664,14 @@ private fun DepartureTimeDialog(
     today: LocalDate,
     initialDay: Int,
     initialSeconds: Int,
-    onConfirm: (day: Int, seconds: Int) -> Unit,
+    initialArriveBy: Boolean,
+    onConfirm: (day: Int, seconds: Int, arriveBy: Boolean) -> Unit,
     /** Back to leaving now, whatever was chosen before. */
     onNow: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var day by rememberSaveable { mutableIntStateOf(initialDay) }
+    var arriveBy by rememberSaveable { mutableStateOf(initialArriveBy) }
     val time =
         rememberTimePickerState(
             initialHour = initialSeconds / 3600 % 24,
@@ -638,13 +680,22 @@ private fun DepartureTimeDialog(
         )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.planner_departure_title)) },
+        title = { Text(stringResource(R.string.planner_time_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.large),
             ) {
+                Choices(
+                    options =
+                        listOf(
+                            false to stringResource(R.string.planner_departure_title),
+                            true to stringResource(R.string.planner_arrival_title),
+                        ),
+                    selected = arriveBy,
+                    onSelect = { arriveBy = it },
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.small),
@@ -661,7 +712,7 @@ private fun DepartureTimeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(day, time.hour * 3600 + time.minute * 60) }) {
+            TextButton(onClick = { onConfirm(day, time.hour * 3600 + time.minute * 60, arriveBy) }) {
                 Text(stringResource(R.string.ok))
             }
         },

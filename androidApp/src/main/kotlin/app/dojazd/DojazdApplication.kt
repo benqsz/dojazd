@@ -5,14 +5,15 @@ import android.content.Context
 import androidx.work.Configuration
 import app.dojazd.data.AppSettings
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.LiveRepository
 import app.dojazd.data.Network
-import app.dojazd.data.PlacesRepository
 import app.dojazd.data.PlannerRepository
 import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.data.TimetableRepository
 import app.dojazd.provider.CityRegistry
+import app.dojazd.reminder.Reminders
 import app.dojazd.ui.JourneySearches
 import app.dojazd.widget.DepartureWidgets
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +80,7 @@ class AppContainer(
 
     val cityData = CityDataRepository(context)
 
-    val places = PlacesRepository(context, scope)
+    val favourites = FavouritesRepository(context, scope)
 
     val recentPlaces = RecentPlacesRepository(context) { settings.privacy.value.history }
 
@@ -94,4 +95,7 @@ class AppContainer(
 
     /** The widgets on the home screen, which are kept up to date while the app itself is not on screen. */
     val widgets = DepartureWidgets(context, scope, registry, settings, timetables, live)
+
+    /** The reminders to set off, which go off while the app itself is not on screen. */
+    val reminders = Reminders(context, scope, settings)
 }

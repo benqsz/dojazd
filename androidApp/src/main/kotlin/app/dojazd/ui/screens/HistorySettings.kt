@@ -21,27 +21,30 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import app.dojazd.R
 import app.dojazd.data.AppSettings
-import app.dojazd.data.PlacesRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.provider.CityConfig
 import app.dojazd.ui.theme.Spacing
 
 /** What can be forgotten in the history settings. */
-private enum class HistoryPart { JOURNEYS, SEARCHES, PLACES }
+private enum class HistoryPart { JOURNEYS, SEARCHES, FAVOURITES }
 
 /** Forgetting what the app remembers about where the user goes, each kind on its own and only after asking. */
 @Composable
 internal fun ColumnScope.HistorySettings(
     city: CityConfig,
     settings: AppSettings,
-    places: PlacesRepository,
+    favourites: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
     recentJourneys: RecentJourneysRepository,
 ) {
     val journeys by recentJourneys.of(city.id).collectAsState()
     val searches by recentPlaces.of(city.id).collectAsState()
-    val saved by places.places.collectAsState()
+    val savedPlaces by favourites.places.collectAsState()
+    val savedJourneys by favourites.journeys.collectAsState()
+    val savedLines by favourites.lines.collectAsState()
+    val anySaved = savedPlaces.isNotEmpty() || savedJourneys.isNotEmpty() || savedLines.isNotEmpty()
     var confirming by rememberSaveable { mutableStateOf<HistoryPart?>(null) }
     val privacy by settings.privacy.collectAsState()
 
@@ -69,8 +72,8 @@ internal fun ColumnScope.HistorySettings(
     HistoryRow(R.string.history_searches, R.string.history_searches_hint, enabled = searches.isNotEmpty()) {
         confirming = HistoryPart.SEARCHES
     }
-    HistoryRow(R.string.history_places, R.string.history_places_hint, enabled = saved.isNotEmpty()) {
-        confirming = HistoryPart.PLACES
+    HistoryRow(R.string.history_places, R.string.history_places_hint, enabled = anySaved) {
+        confirming = HistoryPart.FAVOURITES
     }
 
     confirming?.let { part ->
@@ -82,7 +85,7 @@ internal fun ColumnScope.HistorySettings(
                         when (part) {
                             HistoryPart.JOURNEYS -> R.string.history_journeys_confirm
                             HistoryPart.SEARCHES -> R.string.history_searches_confirm
-                            HistoryPart.PLACES -> R.string.history_places_confirm
+                            HistoryPart.FAVOURITES -> R.string.history_places_confirm
                         },
                     ),
                 )
@@ -94,7 +97,7 @@ internal fun ColumnScope.HistorySettings(
                         when (part) {
                             HistoryPart.JOURNEYS -> recentJourneys.clear()
                             HistoryPart.SEARCHES -> recentPlaces.clear()
-                            HistoryPart.PLACES -> places.deleteAll()
+                            HistoryPart.FAVOURITES -> favourites.deleteAll()
                         }
                         confirming = null
                     },

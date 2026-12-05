@@ -8,9 +8,11 @@ import android.provider.OpenableColumns
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import app.dojazd.R
+import app.dojazd.storage.FavouriteJourney
+import app.dojazd.storage.FavouriteLine
+import app.dojazd.storage.FavouritesCodec
+import app.dojazd.storage.FavouritesDocument
 import app.dojazd.storage.Place
-import app.dojazd.storage.PlacesCodec
-import app.dojazd.storage.PlacesDocument
 import app.dojazd.storage.merge
 import app.dojazd.storage.with
 import app.dojazd.storage.without
@@ -28,8 +30,8 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-/** A file outside the app that a backup of the favourite places is kept in. */
-data class PlacesBackupFile(
+/** A file outside the app that a backup of the favourites is kept in. */
+data class FavouritesBackupFile(
     val uri: Uri,
     /** Where the file is, as the user would find it: a folder path, or the app or service that holds it. */
     val path: String,
@@ -38,42 +40,51 @@ data class PlacesBackupFile(
 )
 
 /**
- * The places saved by the user (home, work and others), kept in `places.json`
- * in the app's private storage. They leave the device only when the user
- * exports them, or chooses a backup file (see [setBackup]): that file is then
- * written on every change. It is never read back on its own; restoring from it
- * is an import.
+ * What the user saved to have at hand: places (home, work and others), journeys
+ * and lines, kept in `dojazd-data.json` in the app's private storage. They leave
+ * the device only when the user exports them, or chooses a backup file (see
+ * [setBackup]): that file is then written on every change. It is never read back
+ * on its own; restoring from it is an import.
  */
-class PlacesRepository(
+class FavouritesRepository(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
-    private val file = File(context.filesDir, "places.json")
+    private val file = File(context.filesDir, "dojazd-data.json")
 
-    /** Where a `places.json` the app could not read is kept, rather than written over with an empty list. */
+    /** Where a file the app could not read is kept, rather than written over with an empty one. */
     private val unreadable = File(file.path + ".unreadable")
     private val mutex = Mutex()
-    private var document = PlacesDocument()
+    private var document = FavouritesDocument()
 
     private val prefs = context.getSharedPreferences("places", Context.MODE_PRIVATE)
 
     private val _places = MutableStateFlow<List<Place>>(emptyList())
     val places: StateFlow<List<Place>> = _places.asStateFlow()
 
-    private val _backup = MutableStateFlow<PlacesBackupFile?>(null)
+    private val _journeys = MutableStateFlow<List<FavouriteJourney>>(emptyList())
+
+    /** The favourite journeys, of every city, in the order they were added. */
+    val journeys: StateFlow<List<FavouriteJourney>> = _journeys.asStateFlow()
+
+    private val _lines = MutableStateFlow<List<FavouriteLine>>(emptyList())
+
+    /** The favourite lines, of every city, in the order they were added. */
+    val lines: StateFlow<List<FavouriteLine>> = _lines.asStateFlow()
+
+    private val _backup = MutableStateFlow<FavouritesBackupFile?>(null)
 
     /** The file a backup of the places is kept in, or null when there is none. */
-    val backup: StateFlow<PlacesBackupFile?> = _backup.asStateFlow()
+    val backup: StateFlow<FavouritesBackupFile?> = _backup.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) {
             mutex.withLock {
-                document = load()
-                _places.value = document.places
+                show(load())
                 _backup.value =
                     prefs.getString(KEY_BACKUP, null)?.let { saved ->
                         val uri = saved.toUri()
-                        PlacesBackupFile(uri, describe(uri))
+                        FavouritesBackupFile(uri, describe(uri))
                     }
             }
         }
@@ -87,7 +98,7 @@ class PlacesRepository(
                     context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                     writeTo(uri, document)
                     prefs.edit { putString(KEY_BACKUP, uri.toString()) }
-                    _backup.value = PlacesBackupFile(uri, describe(uri))
+                    _backup.value = FavouritesBackupFile(uri, describe(uri))
                     true
                 } catch (e: IOException) {
                     false
@@ -115,10 +126,10 @@ class PlacesRepository(
 
     private fun writeTo(
         uri: Uri,
-        changed: PlacesDocument,
+        changed: FavouritesDocument,
     ) {
         val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open $uri")
-        output.bufferedWriter().use { it.write(PlacesCodec.encode(changed)) }
+        output.bufferedWriter().use { it.write(FavouritesCodec.encode(changed)) }
     }
 
     /**
@@ -177,21 +188,33 @@ class PlacesRepository(
 
     fun delete(id: String) = change { it.without(id) }
 
-    /** Deletes every favourite place; the backup file, when there is one, is emptied too. */
+    /** Makes [journey] a favourite when [favourite], and no longer one otherwise. */
+    fun setFavourite(
+        journey: FavouriteJourney,
+        favourite: Boolean,
+    ) = change { if (favourite) it.with(journey) else it.without(journey) }
+
+    /** Makes [line] a favourite when [favourite], and no longer one otherwise. */
+    fun setFavourite(
+        line: FavouriteLine,
+        favourite: Boolean,
+    ) = change { if (favourite) it.with(line) else it.without(line) }
+
+    /** Deletes every favourite place, journey and line; the backup file, when there is one, is emptied too. */
     fun deleteAll() =
         change {
-            // A file set aside as unreadable holds places too, and the user asked for all of them to go.
+            // A file set aside as unreadable holds favourites too, and the user asked for all of them to go.
             unreadable.delete()
-            it.copy(places = emptyList())
+            FavouritesDocument()
         }
 
-    /** Writes all saved places to the document the user picked. False when it could not be written. */
+    /** Writes everything saved to the document the user picked. False when it could not be written. */
     suspend fun exportTo(uri: Uri): Boolean =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 try {
                     val output = context.contentResolver.openOutputStream(uri, "wt") ?: return@withLock false
-                    output.bufferedWriter().use { it.write(PlacesCodec.encode(document)) }
+                    output.bufferedWriter().use { it.write(FavouritesCodec.encode(document)) }
                     true
                 } catch (e: IOException) {
                     false
@@ -201,7 +224,7 @@ class PlacesRepository(
             }
         }
 
-    /** Adds the places from the document the user picked. Returns how many it held, or null when it is not a places file. */
+    /** Adds what the document the user picked holds. Returns how many favourites that is, or null when it is not a file of them. */
     suspend fun importFrom(uri: Uri): Int? =
         withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -211,7 +234,7 @@ class PlacesRepository(
                             .openInputStream(uri)
                             ?.bufferedReader()
                             ?.use { reader ->
-                                // A places file is a few kilobytes; anything far larger was picked by mistake.
+                                // Such a file is a few kilobytes; anything far larger was picked by mistake.
                                 val buffer = CharArray(MAX_IMPORT_CHARS + 1)
                                 var length = 0
                                 while (length < buffer.size) {
@@ -223,9 +246,9 @@ class PlacesRepository(
                                 String(buffer, 0, length)
                             }
                             ?: return@withLock null
-                    val imported = PlacesCodec.decode(text)
+                    val imported = FavouritesCodec.decode(text)
                     store(document.merge(imported))
-                    imported.places.size
+                    imported.places.size + imported.journeys.size + imported.lines.size
                 } catch (e: IOException) {
                     null
                 } catch (e: SecurityException) {
@@ -238,7 +261,7 @@ class PlacesRepository(
             }
         }
 
-    private fun change(transform: (PlacesDocument) -> PlacesDocument) {
+    private fun change(transform: (FavouritesDocument) -> FavouritesDocument) {
         scope.launch(Dispatchers.IO) {
             mutex.withLock {
                 try {
@@ -250,7 +273,7 @@ class PlacesRepository(
         }
     }
 
-    private fun store(changed: PlacesDocument) {
+    private fun store(changed: FavouritesDocument) {
         storeLocally(changed)
         val current = _backup.value ?: return
         val written =
@@ -265,21 +288,27 @@ class PlacesRepository(
         _backup.value = current.copy(reachable = written)
     }
 
-    private fun storeLocally(changed: PlacesDocument) {
+    private fun storeLocally(changed: FavouritesDocument) {
         // Written next to the file and renamed, so a crash mid-write cannot leave half a file.
         val incoming = File(file.path + ".new")
-        incoming.writeText(PlacesCodec.encode(changed))
-        if (!incoming.renameTo(file)) throw IOException("Cannot store places")
-        document = changed
-        _places.value = changed.places
+        incoming.writeText(FavouritesCodec.encode(changed))
+        if (!incoming.renameTo(file)) throw IOException("Cannot store favourites")
+        show(changed)
     }
 
-    private fun load(): PlacesDocument {
-        if (!file.exists()) return PlacesDocument()
+    private fun show(changed: FavouritesDocument) {
+        document = changed
+        _places.value = changed.places
+        _journeys.value = changed.journeys
+        _lines.value = changed.lines
+    }
+
+    private fun load(): FavouritesDocument {
+        if (!file.exists()) return FavouritesDocument()
         return try {
-            PlacesCodec.decode(file.readText())
+            FavouritesCodec.decode(file.readText())
         } catch (e: IOException) {
-            PlacesDocument()
+            FavouritesDocument()
         } catch (e: SerializationException) {
             setAsideUnreadable()
         } catch (e: IllegalArgumentException) {
@@ -288,10 +317,10 @@ class PlacesRepository(
     }
 
     /** Keeps a file the app cannot read under another name instead of overwriting it with an empty list. */
-    private fun setAsideUnreadable(): PlacesDocument {
+    private fun setAsideUnreadable(): FavouritesDocument {
         // When it cannot even be moved it stays where it is, and the next change writes over it.
         if (!file.renameTo(unreadable)) unreadable.delete()
-        return PlacesDocument()
+        return FavouritesDocument()
     }
 
     private companion object {

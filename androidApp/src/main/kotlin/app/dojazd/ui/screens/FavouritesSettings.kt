@@ -36,44 +36,48 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import app.dojazd.R
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.OfflineMap
-import app.dojazd.data.PlacesRepository
 import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.data.TimetableRepository
 import app.dojazd.model.GeoPoint
 import app.dojazd.provider.CityConfig
+import app.dojazd.storage.JourneyEnd
 import app.dojazd.storage.Place
 import app.dojazd.ui.PlaceDialog
 import app.dojazd.ui.PlaceIcon
+import app.dojazd.ui.RouteText
+import app.dojazd.ui.SectionHeader
 import app.dojazd.ui.hasOwnLabel
 import app.dojazd.ui.listing
 import app.dojazd.ui.map.PointPreviewMap
+import app.dojazd.ui.sectionHeaderPadding
 import app.dojazd.ui.showMessage
 import app.dojazd.ui.theme.Spacing
+import app.dojazd.ui.vehicleIcon
 import kotlinx.coroutines.launch
 
-/** Where a place being edited or added is, and what it is called, until it is saved. */
-private class PlaceDraft(
-    val place: Place,
-    val isNew: Boolean,
-)
-
+/**
+ * The favourites, each kind under its own heading: the places, which can be
+ * edited here, and the journeys and lines of the chosen city, which can be
+ * taken off. A favourite is added where the thing itself is: a place in the
+ * search, a journey on its list, a line on its screen.
+ */
 @Composable
-internal fun ColumnScope.PlacesSection(
+internal fun ColumnScope.FavouritesSection(
     city: CityConfig,
     timetables: TimetableRepository,
     cityData: CityDataRepository,
-    repository: PlacesRepository,
+    repository: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
-    /** True once the user asked to add a place: its address is asked for first. */
-    adding: Boolean,
-    onAddingEnd: () -> Unit,
 ) {
     val places by repository.places.collectAsState()
+    val journeys by repository.journeys.collectAsState()
+    val lines by repository.lines.collectAsState()
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    var editing by remember { mutableStateOf<PlaceDraft?>(null) }
+    var editing by remember { mutableStateOf<Place?>(null) }
     // True while a new address is chosen for the place being edited.
     var changingAddress by remember { mutableStateOf(false) }
     val map by produceState<OfflineMap?>(initialValue = null, city.id) { value = cityData.map(city) }
@@ -98,12 +102,11 @@ internal fun ColumnScope.PlacesSection(
             }
         }
 
-    editing?.let { draft ->
-        val place = draft.place
+    editing?.let { place ->
         // Keyed by the place, so that a new address does not reset the label being typed.
         key(place.id) {
             PlaceDialog(
-                title = stringResource(if (draft.isNew) R.string.place_add else R.string.edit_place),
+                title = stringResource(R.string.edit_place),
                 initialName = place.name,
                 initialIcon = place.icon,
                 address = place.address,
@@ -112,67 +115,47 @@ internal fun ColumnScope.PlacesSection(
                     editing = null
                 },
                 onDismiss = { editing = null },
-                onDelete =
-                    if (draft.isNew) {
-                        null
-                    } else {
-                        {
-                            repository.delete(place.id)
-                            editing = null
-                        }
-                    },
+                onDelete = {
+                    repository.delete(place.id)
+                    editing = null
+                },
                 onChangeAddress = { changingAddress = true },
                 content = map?.let { shown -> { PointPreviewMap(shown, place.location, Modifier.fillMaxSize()) } },
             )
         }
     }
 
-    if (adding || changingAddress) {
-        val forNew = adding
+    if (changingAddress) {
         PlacePickerDialog(
             title = stringResource(R.string.place_choose_address),
             city = city,
             timetables = timetables,
             cityData = cityData,
-            places = repository,
+            favourites = repository,
             recentPlaces = recentPlaces,
             onPick = { point ->
-                val location = GeoPoint(point.lat, point.lon)
-                val current = editing
                 editing =
-                    if (forNew || current == null) {
-                        PlaceDraft(Place(repository.newId(), point.name, address = point.name, location = location), isNew = true)
-                    } else {
+                    editing?.let { current ->
                         // A place still called by its address takes the new one's name; a label of its own stays.
-                        val name = if (current.place.hasOwnLabel()) current.place.name else point.name
-                        PlaceDraft(current.place.copy(name = name, address = point.name, location = location), current.isNew)
+                        val name = if (current.hasOwnLabel()) current.name else point.name
+                        current.copy(name = name, address = point.name, location = GeoPoint(point.lat, point.lon))
                     }
                 changingAddress = false
-                onAddingEnd()
             },
-            onDismiss = {
-                changingAddress = false
-                onAddingEnd()
-            },
+            onDismiss = { changingAddress = false },
         )
     }
 
-    if (places.isEmpty()) {
-        Text(
-            stringResource(R.string.places_empty),
-            modifier = Modifier.padding(Spacing.large),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    SectionHeader(stringResource(R.string.section_saved_places), Modifier.sectionHeaderPadding())
+    if (places.isEmpty()) FavouritesHint(stringResource(R.string.places_empty))
     places.forEach { place ->
         val (headline, supporting) = place.listing()
         ListItem(
-            modifier = Modifier.clickable { editing = PlaceDraft(place, isNew = false) },
+            modifier = Modifier.clickable { editing = place },
             leadingContent = { PlaceIcon(place) },
             supportingContent = supporting?.let { { Text(it) } },
             trailingContent = {
-                IconButton(onClick = { editing = PlaceDraft(place, isNew = false) }) {
+                IconButton(onClick = { editing = place }) {
                     Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.edit_place))
                 }
             },
@@ -180,22 +163,73 @@ internal fun ColumnScope.PlacesSection(
             Text(headline)
         }
     }
-    PlacesFileButtons(
+
+    // The journeys and lines of this city; those of another are listed when that city is the one chosen.
+    val myLocation = stringResource(R.string.my_location)
+    val remove = stringResource(R.string.favourite_remove)
+
+    fun JourneyEnd.shownName() = if (kind == JourneyEnd.Kind.LOCATION) myLocation else name
+
+    SectionHeader(stringResource(R.string.planner_favourites), Modifier.sectionHeaderPadding())
+    val cityJourneys = remember(journeys, city.id) { journeys.filter { it.cityId == city.id } }
+    if (cityJourneys.isEmpty()) FavouritesHint(stringResource(R.string.favourite_journeys_empty))
+    cityJourneys.forEach { journey ->
+        ListItem(
+            leadingContent = { Icon(painterResource(R.drawable.ic_star), contentDescription = null) },
+            trailingContent = {
+                IconButton(onClick = { repository.setFavourite(journey, false) }) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = remove)
+                }
+            },
+        ) {
+            RouteText(journey.from.shownName(), journey.to.shownName(), maxLines = 2)
+        }
+    }
+
+    SectionHeader(stringResource(R.string.favourite_lines), Modifier.sectionHeaderPadding())
+    val cityLines = remember(lines, city.id) { lines.filter { it.cityId == city.id } }
+    if (cityLines.isEmpty()) FavouritesHint(stringResource(R.string.favourite_lines_empty))
+    cityLines.forEach { line ->
+        ListItem(
+            leadingContent = { Icon(painterResource(vehicleIcon(line.type)), contentDescription = null) },
+            trailingContent = {
+                IconButton(onClick = { repository.setFavourite(line, false) }) {
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = remove)
+                }
+            },
+        ) {
+            Text(line.name)
+        }
+    }
+
+    FavouritesFileButtons(
         repository = repository,
-        canExport = places.isNotEmpty(),
-        onImport = { importFrom.launch(PLACES_FILE_TYPES) },
+        canExport = places.isNotEmpty() || journeys.isNotEmpty() || lines.isNotEmpty(),
+        onImport = { importFrom.launch(FAVOURITES_FILE_TYPES) },
         onExport = { exportTo.launch(EXPORT_FILE_NAME) },
     )
 }
 
+/** What to do to have something listed, said where a list of favourites is still empty. */
+@Composable
+private fun FavouritesHint(text: String) {
+    Text(
+        text,
+        modifier = Modifier.padding(horizontal = Spacing.large, vertical = Spacing.small),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /**
- * Import, export, and a backup file, one under another. The backup file is
- * written on every change, so the favourite places survive losing the phone or
+ * Import, export, and a backup file, one under another, of everything saved:
+ * the favourite places and with them the favourite journeys and lines. The
+ * backup file is written on every change, so they survive losing the phone or
  * the app; restoring from it is an import.
  */
 @Composable
-private fun ColumnScope.PlacesFileButtons(
-    repository: PlacesRepository,
+private fun ColumnScope.FavouritesFileButtons(
+    repository: FavouritesRepository,
     canExport: Boolean,
     onImport: () -> Unit,
     onExport: () -> Unit,
@@ -261,8 +295,8 @@ private fun ColumnScope.PlacesFileButtons(
 }
 
 /** Some file managers do not know JSON by its own type, so plain and unknown files are offered too. */
-private val PLACES_FILE_TYPES = arrayOf("application/json", "text/plain", "application/octet-stream")
+private val FAVOURITES_FILE_TYPES = arrayOf("application/json", "text/plain", "application/octet-stream")
 
-private const val EXPORT_FILE_NAME = "dojazd-places.json"
+private const val EXPORT_FILE_NAME = "dojazd-data.json"
 
-private const val BACKUP_FILE_NAME = "dojazd-places-backup.json"
+private const val BACKUP_FILE_NAME = "dojazd-data-backup.json"

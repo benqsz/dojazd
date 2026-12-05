@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dojazd.R
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.Live
 import app.dojazd.data.LiveRepository
 import app.dojazd.data.PlannerRepository
@@ -64,6 +65,7 @@ import app.dojazd.realtime.Prediction
 import app.dojazd.routing.Endpoint
 import app.dojazd.routing.Journey
 import app.dojazd.routing.Leg
+import app.dojazd.ui.FavouriteButton
 import app.dojazd.ui.JourneySearch
 import app.dojazd.ui.JourneySearches
 import app.dojazd.ui.LoadingBox
@@ -75,6 +77,7 @@ import app.dojazd.ui.SearchKey
 import app.dojazd.ui.SectionHeader
 import app.dojazd.ui.WrappingTopBar
 import app.dojazd.ui.expiredTimetableNote
+import app.dojazd.ui.favouriteJourney
 import app.dojazd.ui.journeyKey
 import app.dojazd.ui.theme.IconSize
 import app.dojazd.ui.theme.Spacing
@@ -101,10 +104,14 @@ fun JourneysScreen(
     planner: PlannerRepository,
     cityData: CityDataRepository,
     live: LiveRepository,
+    favourites: FavouritesRepository,
     searches: JourneySearches,
     onOpen: (Screen) -> Unit,
     onBack: () -> Unit,
 ) {
+    val favourite = remember { favouriteJourney(city.id, request.from, request.to) }
+    val favouriteJourneys by favourites.journeys.collectAsState()
+    val isFavourite = remember(favouriteJourneys) { favouriteJourneys.any { it.sameAs(favourite) } }
     // "Now" is fixed when the screen first opens, so the list does not shift under the user.
     val start =
         rememberSaveable {
@@ -124,7 +131,7 @@ fun JourneysScreen(
     val search =
         remember {
             val key = SearchKey(city.id, timetables.status.value.stamp, request, start[0], startSeconds)
-            searches.getOrPut(key) { JourneySearch(planner, cityData, city, date, from, to, startSeconds) }
+            searches.getOrPut(key) { JourneySearch(planner, cityData, city, date, from, to, startSeconds, request.arriveBy) }
         }
     val loadingEarlier = search.loadingEarlier
     // How far the list has been pulled down past its top, in pixels, while the finger is on it...
@@ -154,12 +161,20 @@ fun JourneysScreen(
 
     val departure =
         stringResource(
-            R.string.journeys_departure,
+            if (request.arriveBy) R.string.journeys_arrival else R.string.journeys_departure,
             dayLabel(date, LocalMoment.now(city.timezone).date.daysUntil(date)),
             GtfsTime.format(startSeconds),
         )
     Scaffold(
-        topBar = { JourneysHeader(from = request.from.name, to = request.to.name, onBack = onBack) },
+        topBar = {
+            JourneysHeader(
+                from = request.from.name,
+                to = request.to.name,
+                favourite = isFavourite,
+                onFavouriteChange = { favourites.setFavourite(favourite, it) },
+                onBack = onBack,
+            )
+        },
     ) { padding ->
         val current = search.results
         if (current == null) {
@@ -173,6 +188,17 @@ fun JourneysScreen(
 
         fun loadLater() {
             scope.launch { search.loadLater() }
+        }
+
+        // Of the rides that arrive in time the last is the one asked for, so the list opens at it, not at the walk
+        // listed after it; once, with the first results, as the user may then scroll away, load earlier journeys,
+        // and come back to the list from a journey.
+        var openedAtLast by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            if (request.arriveBy && !openedAtLast) {
+                openedAtLast = true
+                if (current.rides.isNotEmpty()) listState.scrollToItem(current.rides.lastIndex)
+            }
         }
 
         fun loadEarlier() {
@@ -305,15 +331,18 @@ fun JourneysScreen(
 
 /**
  * The bar over the journeys: where from and where to, each on a line of its own
- * and never cut short, however long the names.
+ * and never cut short, however long the names, and the star that keeps the
+ * journey between them as a favourite.
  */
 @Composable
 private fun JourneysHeader(
     from: String,
     to: String,
+    favourite: Boolean,
+    onFavouriteChange: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    WrappingTopBar(onBack) { RouteEnds(from, to) }
+    WrappingTopBar(onBack, actions = { FavouriteButton(favourite, onFavouriteChange) }) { RouteEnds(from, to) }
 }
 
 /** How far the list has to be pulled down before letting go loads earlier journeys. */

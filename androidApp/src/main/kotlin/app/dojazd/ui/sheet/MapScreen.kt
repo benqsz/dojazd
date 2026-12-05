@@ -51,11 +51,16 @@ internal fun MapBackButton(
 ) {
     FilledTonalIconButton(
         onClick = onBack,
-        modifier =
-            modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .padding(Spacing.small),
+        modifier = modifier.mapCornerPadding(),
     ) {
         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.back))
     }
 }
+
+/**
+ * The room a button in a top corner of a map keeps from the edges of the screen and what the system draws
+ * there: the same for the way back and for whatever stands across from it.
+ */
+@Composable
+internal fun Modifier.mapCornerPadding(): Modifier =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(Spacing.small)

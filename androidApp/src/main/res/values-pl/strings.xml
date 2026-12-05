@@ -155,19 +155,19 @@
     <string name="places_edit">Edytuj</string>
     <string name="place_add">Dodaj ulubione miejsce</string>
     <string name="place_choose_address">Adres miejsca</string>
-    <string name="places_empty">Nie masz jeszcze ulubionych miejsc. Dodaj je tutaj albo z wyszukiwarki przy planowaniu trasy.</string>
+    <string name="places_empty">Nie masz jeszcze ulubionych miejsc.\nDodaj w wyszukiwarce przy planowaniu trasy.</string>
     <string name="storage_internal">Pamięć wewnętrzna</string>
     <string name="places_backup">Plik kopii zapasowej</string>
-    <string name="places_backup_hint">Wybierz, gdzie trzymać plik kopii zapasowej ulubionych miejsc. Każda zmiana jest do niego zapisywana.</string>
+    <string name="places_backup_hint">Wybierz, gdzie trzymać plik kopii zapasowej ulubionych: miejsc, przejazdów i linii. Każda zmiana jest do niego zapisywana.</string>
     <string name="places_backup_on">Kopia zapasowa jest zapisywana na bieżąco w tym pliku</string>
-    <string name="places_backup_unreachable">Nie można zapisać kopii; ulubione miejsca zostają w aplikacji</string>
+    <string name="places_backup_unreachable">Nie można zapisać kopii; ulubione zostają w aplikacji</string>
     <string name="places_backup_off">Wyłącz</string>
     <string name="places_backup_failed">Nie można zapisać kopii w tym pliku</string>
     <string name="places_export">Eksportuj</string>
     <string name="places_import">Importuj</string>
-    <string name="places_exported">Zapisano ulubione miejsca do pliku</string>
+    <string name="places_exported">Zapisano ulubione do pliku</string>
     <string name="places_export_failed">Nie udało się zapisać pliku</string>
-    <string name="places_imported">Zaimportowano ulubione miejsca: %1$d</string>
+    <string name="places_imported">Zaimportowano ulubione: %1$d</string>
     <string name="places_import_failed">Nie udało się odczytać pliku</string>
 
     <string name="show_on_map">Pokaż na mapie</string>
@@ -234,16 +234,16 @@
 
     <string name="api_docs">Dokumentacja API przewoźnika</string>
     <string name="settings_history">Historia</string>
-    <string name="history_hint">Ostatnie przejazdy, wyszukiwania i ulubione miejsca są zapisane tylko na tym telefonie.</string>
+    <string name="history_hint">Ostatnie przejazdy, wyszukiwania i ulubione są zapisane tylko na tym telefonie.</string>
     <string name="history_journeys">Ostatnie przejazdy</string>
     <string name="history_journeys_hint">Widoczne pod wyszukiwarką połączeń</string>
     <string name="history_searches">Ostatnie wyszukiwania</string>
     <string name="history_searches_hint">Miejsca wybrane ostatnio w wyszukiwarce</string>
-    <string name="history_places">Ulubione miejsca</string>
-    <string name="history_places_hint">Plik kopii zapasowej, jeśli jest, też zostanie wyczyszczony</string>
+    <string name="history_places">Ulubione</string>
+    <string name="history_places_hint">Miejsca, przejazdy i linie. Plik kopii zapasowej, jeśli jest, też zostanie wyczyszczony</string>
     <string name="history_journeys_confirm">Wyczyścić ostatnie przejazdy?</string>
     <string name="history_searches_confirm">Wyczyścić ostatnie wyszukiwania?</string>
-    <string name="history_places_confirm">Usunąć wszystkie ulubione miejsca?</string>
+    <string name="history_places_confirm">Usunąć wszystkie ulubione miejsca, przejazdy i linie?</string>
     <string name="history_confirm_text">Tego nie da się cofnąć.</string>
     <string name="settings_fetch_log">Log połączeń</string>
     <plurals name="fetch_log_hint">
@@ -294,4 +294,36 @@
     <string name="widget_no_timetable">Najpierw otwórz Dojazd i pobierz rozkład.</string>
     <string name="widget_other_city">Ten przystanek jest w innym mieście niż wybrane w aplikacji. Dotknij, aby wybrać przystanek.</string>
     <string name="widget_stop_gone">Tego przystanku nie ma już w rozkładzie. Dotknij, aby wybrać inny.</string>
+
+    <string name="planner_time_title">Kiedy</string>
+    <string name="planner_arrival_title">Przyjazd</string>
+    <string name="planner_arrive_by">Przyjazd: %1$s</string>
+    <string name="journeys_arrival">Przyjazd: %1$s do %2$s</string>
+
+    <string name="favourite_add">Dodaj do ulubionych</string>
+    <string name="favourite_remove">Usuń z ulubionych</string>
+    <string name="planner_favourites">Ulubione przejazdy</string>
+    <string name="lines_favourites">Ulubione</string>
+
+    <string name="reminder_add">Przypomnij o wyjściu</string>
+    <string name="reminder_set">Przypomnienie: %1$s</string>
+    <string name="reminder_set_at_set_off">przy wyjściu</string>
+    <string name="reminder_title">Ustaw przypomnienie</string>
+    <string name="reminder_at_set_off">W chwili wyjścia</string>
+    <string name="reminder_minutes_before">%1$d min wcześniej</string>
+    <string name="reminder_custom">Własne</string>
+    <string name="reminder_minutes_unit">min</string>
+    <string name="reminder_needs_exact">Przypomnienie musi przyjść co do minuty, a do tego aplikacja potrzebuje zgody na dokładne alarmy. Włącz ją, żeby ustawić przypomnienie.</string>
+    <string name="reminder_allow_exact">Pozwól na dokładne alarmy</string>
+    <string name="reminder_notifications_off">Dojazd nie może pokazywać powiadomień. Włącz je w ustawieniach aplikacji, żeby dostać przypomnienie.</string>
+    <string name="reminder_channel">Przypomnienia o wyjściu</string>
+    <string name="reminder_title_in">Wyjdź za %1$d min</string>
+    <string name="reminder_title_now">Czas wychodzić</string>
+    <string name="reminder_text_ride">odjazd o %4$s · linia %2$s z przystanku %3$s\ndo %1$s</string>
+    <string name="reminder_text_walk">pieszo\ndo %1$s</string>
+
+    <string name="settings_favourites">Ulubione</string>
+    <string name="favourite_lines">Ulubione linie</string>
+    <string name="favourite_journeys_empty">Nie masz jeszcze ulubionych przejazdów.\nDodaj gwiazdką na liście połączeń.</string>
+    <string name="favourite_lines_empty">Nie masz jeszcze ulubionych linii.\nDodaj gwiazdką na ekranie linii.</string>
 </resources>

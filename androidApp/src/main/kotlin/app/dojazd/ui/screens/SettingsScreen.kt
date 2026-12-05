@@ -37,8 +37,8 @@ import androidx.compose.ui.text.withLink
 import app.dojazd.R
 import app.dojazd.data.AppSettings
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.Network
-import app.dojazd.data.PlacesRepository
 import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
 import app.dojazd.data.TimetableRepository
@@ -51,7 +51,7 @@ import kotlinx.serialization.Serializable
 
 /** The settings are split into these; null stands for the list of them. */
 @Serializable
-enum class SettingsSection { APPEARANCE, PLACES, TIMETABLE, HISTORY, FETCH_LOG, ABOUT }
+enum class SettingsSection { APPEARANCE, FAVOURITES, TIMETABLE, HISTORY, FETCH_LOG, ABOUT }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,27 +62,19 @@ fun SettingsScreen(
     settings: AppSettings,
     repository: TimetableRepository,
     cityData: CityDataRepository,
-    places: PlacesRepository,
+    favourites: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
     recentJourneys: RecentJourneysRepository,
     network: Network,
     onOpen: (Screen) -> Unit,
     onBack: () -> Unit,
 ) {
-    // Asked for from the top bar of the saved places, carried out inside them.
-    var addingPlace by rememberSaveable { mutableStateOf(false) }
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(section?.title() ?: R.string.settings)) },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
-                    if (section == SettingsSection.PLACES) {
-                        IconButton(onClick = { addingPlace = true }) {
-                            Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.place_add))
-                        }
-                    }
                     if (section == SettingsSection.FETCH_LOG) {
                         val log by network.log.collectAsState()
                         TextButton(onClick = network::clearLog, enabled = log.isNotEmpty()) { Text(stringResource(R.string.clear)) }
@@ -112,15 +104,13 @@ fun SettingsScreen(
                     AppearanceSettings(settings)
                 }
 
-                SettingsSection.PLACES -> {
-                    PlacesSection(
+                SettingsSection.FAVOURITES -> {
+                    FavouritesSection(
                         city = city,
                         timetables = repository,
                         cityData = cityData,
-                        repository = places,
+                        repository = favourites,
                         recentPlaces = recentPlaces,
-                        adding = addingPlace,
-                        onAddingEnd = { addingPlace = false },
                     )
                 }
 
@@ -129,7 +119,7 @@ fun SettingsScreen(
                 }
 
                 SettingsSection.HISTORY -> {
-                    HistorySettings(city, settings, places, recentPlaces, recentJourneys)
+                    HistorySettings(city, settings, favourites, recentPlaces, recentJourneys)
                 }
 
                 SettingsSection.ABOUT -> {
@@ -146,7 +136,7 @@ fun SettingsScreen(
 private fun SettingsSection.title(): Int =
     when (this) {
         SettingsSection.APPEARANCE -> R.string.settings_appearance
-        SettingsSection.PLACES -> R.string.section_saved_places
+        SettingsSection.FAVOURITES -> R.string.settings_favourites
         SettingsSection.TIMETABLE -> R.string.settings_timetable
         SettingsSection.HISTORY -> R.string.settings_history
         SettingsSection.FETCH_LOG -> R.string.settings_fetch_log
@@ -157,7 +147,7 @@ private fun SettingsSection.title(): Int =
 @Composable
 private fun ColumnScope.SettingsMenu(onOpen: (Screen) -> Unit) {
     MenuItem(R.string.settings_appearance) { onOpen(Screen.Settings(SettingsSection.APPEARANCE)) }
-    MenuItem(R.string.section_saved_places) { onOpen(Screen.Settings(SettingsSection.PLACES)) }
+    MenuItem(R.string.settings_favourites) { onOpen(Screen.Settings(SettingsSection.FAVOURITES)) }
     MenuItem(R.string.settings_timetable) { onOpen(Screen.Settings(SettingsSection.TIMETABLE)) }
     MenuItem(R.string.settings_history) { onOpen(Screen.Settings(SettingsSection.HISTORY)) }
     MenuItem(R.string.settings_fetch_log) { onOpen(Screen.Settings(SettingsSection.FETCH_LOG)) }

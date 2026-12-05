@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- Reminders to set off on a journey. Showing them is asked for when the first one is set. Exact alarms are what
+         makes one go off on the minute; where the user does not allow them, no reminder can be set. Alarms do not outlive a restart of the phone, so they are set again once it has started. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Asked for by the map library to watch the connection. The map draws only files that ship with the app
          and is told it is offline (see OfflineMapView), so it never checks the connection or the Wi-Fi. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
@@ -90,6 +96,18 @@
         <receiver
             android:name=".widget.WidgetWork$TickReceiver"
             android:exported="false" />
+        <!-- The alarms of the reminders to set off, which the app sends itself, and the two occasions on which the
+             system has every alarm set anew: the phone has started, or leave to set exact alarms was given.
+             Off until there is a reminder (see Reminders), so that without one the phone's start does not start the app. -->
+        <receiver
+            android:name=".reminder.Reminders$ReminderReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- A task of its own when a widget opens it: on top of the app's, it would leave the user in the app
              after a stop is chosen, not on the home screen the widget was tapped on. -->
         <activity

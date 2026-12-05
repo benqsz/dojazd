@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.dojazd.R
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.Live
 import app.dojazd.data.LiveRepository
 import app.dojazd.data.TimetableRepository
@@ -57,12 +59,14 @@ import app.dojazd.model.RouteRow
 import app.dojazd.provider.CityConfig
 import app.dojazd.ui.AlertCard
 import app.dojazd.ui.Choices
+import app.dojazd.ui.FavouriteButton
 import app.dojazd.ui.LoadingBox
 import app.dojazd.ui.Screen
 import app.dojazd.ui.lineColors
 import app.dojazd.ui.map.LineMap
 import app.dojazd.ui.map.LinePath
 import app.dojazd.ui.map.MapFocus
+import app.dojazd.ui.map.mapGround
 import app.dojazd.ui.rememberServiceAlerts
 import app.dojazd.ui.rememberTimetableQuery
 import app.dojazd.ui.sheet.MapBackButton
@@ -72,6 +76,7 @@ import app.dojazd.ui.sheet.mapTopInset
 import app.dojazd.ui.sheet.rememberMapLookup
 import app.dojazd.ui.sheet.rememberMapSheetState
 import app.dojazd.ui.theme.Spacing
+import app.dojazd.ui.toFavourite
 import kotlinx.coroutines.launch
 import kotlinx.datetime.plus
 
@@ -96,11 +101,19 @@ fun LineScreen(
     repository: TimetableRepository,
     cityData: CityDataRepository,
     live: LiveRepository,
+    favourites: FavouritesRepository,
     onOpen: (Screen) -> Unit,
     onBack: () -> Unit,
 ) {
     val details by rememberTimetableQuery(repository, lineId) { timetable ->
         timetable.line(lineId)?.let { LineDetails(it, timetable.directions(lineId)) }
+    }
+    val favouriteLines by favourites.lines.collectAsState()
+    // The star that keeps the line among the favourites, once it is known which line this is.
+    val star: @Composable () -> Unit = {
+        details?.line?.toFavourite(city.id)?.let { favourite ->
+            FavouriteButton(favourite in favouriteLines) { favourites.setFavourite(favourite, it) }
+        }
     }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val directions = details?.directions.orEmpty()
@@ -175,7 +188,7 @@ fun LineScreen(
         Scaffold(
             topBar = {
                 Column {
-                    LineHeader(details?.line, details?.line?.longName, onBack)
+                    LineHeader(details?.line, details?.line?.longName, onBack, star)
                     directionBar()
                     routeChoice()
                 }
@@ -234,7 +247,7 @@ fun LineScreen(
             Box(Modifier.fillMaxSize()) {
                 val shown = paths
                 if (shown == null) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
+                    Box(Modifier.fillMaxSize().background(mapGround()))
                 } else {
                     LineMap(
                         map = map,
@@ -255,7 +268,13 @@ fun LineScreen(
         // With the sheet down, the line and where it goes stay in view under the map.
         header = {
             details?.line?.let { line ->
-                LineName(line, line.longName, Modifier.padding(start = Spacing.large, end = Spacing.large, bottom = Spacing.small))
+                Row(
+                    modifier = Modifier.padding(start = Spacing.large, end = Spacing.small, bottom = Spacing.small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LineName(line, line.longName, Modifier.weight(1f))
+                    star()
+                }
             }
             directionBar()
         },

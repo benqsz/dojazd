@@ -49,9 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.dojazd.R
 import app.dojazd.data.CityDataRepository
+import app.dojazd.data.FavouritesRepository
 import app.dojazd.data.Live
 import app.dojazd.data.LiveRepository
-import app.dojazd.data.PlacesRepository
 import app.dojazd.data.PlannerRepository
 import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
@@ -81,7 +81,7 @@ fun HomeScreen(
     repository: TimetableRepository,
     planner: PlannerRepository,
     cityData: CityDataRepository,
-    places: PlacesRepository,
+    favourites: FavouritesRepository,
     recentPlaces: RecentPlacesRepository,
     recentJourneys: RecentJourneysRepository,
     live: LiveRepository,
@@ -123,8 +123,22 @@ fun HomeScreen(
         // Taken off what is left for the content, so that room made for the keyboard does not count the bars twice.
         Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
-                0 -> PlannerTab(city, repository, planner, cityData, places, recentPlaces, recentJourneys, onOpen)
-                else -> LinesTab(repository, onOpen)
+                0 -> {
+                    PlannerTab(
+                        city = city,
+                        repository = repository,
+                        planner = planner,
+                        cityData = cityData,
+                        favourites = favourites,
+                        recentPlaces = recentPlaces,
+                        recentJourneys = recentJourneys,
+                        onOpen = onOpen,
+                    )
+                }
+
+                else -> {
+                    LinesTab(city, repository, favourites, onOpen)
+                }
             }
         }
     }
@@ -132,10 +146,13 @@ fun HomeScreen(
 
 @Composable
 private fun LinesTab(
+    city: CityConfig,
     repository: TimetableRepository,
+    favourites: FavouritesRepository,
     onOpen: (Screen) -> Unit,
 ) {
     val lines by rememberTimetableQuery(repository) { it.lines() }
+    val savedLines by favourites.lines.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     // Only lines of this kind of vehicle; null for all of them.
     var type by rememberSaveable { mutableStateOf<VehicleType?>(null) }
@@ -149,6 +166,19 @@ private fun LinesTab(
                 ?.filter { (type == null || it.type == type) && (key.isEmpty() || matches(it, key)) }
                 ?.groupBy { it.type to it.category }
                 ?.map { (group, groupLines) -> LineGroup(group.first, group.second, groupLines) }
+        }
+    // The favourite lines, in the order they were made favourites, come first while nothing is being searched for;
+    // a line the timetable no longer has is not listed, and is a favourite again should it come back.
+    val favouriteLines =
+        remember(lines, savedLines, query, type) {
+            if (query.isNotBlank()) {
+                emptyList()
+            } else {
+                savedLines
+                    .filter { it.cityId == city.id }
+                    .mapNotNull { saved -> lines?.firstOrNull { it.name == saved.name && it.type == saved.type } }
+                    .filter { type == null || it.type == type }
+            }
         }
 
     Column(Modifier.fillMaxSize()) {
@@ -186,7 +216,7 @@ private fun LinesTab(
         when {
             groups == null -> LoadingBox()
             groups.isEmpty() -> MessageBox(stringResource(R.string.no_lines_found))
-            else -> LineGrid(groups, onOpen)
+            else -> LineGrid(favouriteLines, groups, onOpen)
         }
     }
 }
@@ -209,6 +239,8 @@ private class LineGroup(
 
 @Composable
 private fun LineGrid(
+    /** The favourite lines, listed once more ahead of the groups they belong to. */
+    favourites: List<Line>,
     groups: List<LineGroup>,
     onOpen: (Screen) -> Unit,
 ) {
@@ -219,6 +251,18 @@ private fun LineGrid(
         horizontalArrangement = Arrangement.spacedBy(Spacing.small),
         verticalArrangement = Arrangement.spacedBy(Spacing.small),
     ) {
+        if (favourites.isNotEmpty()) {
+            item(key = "favourites", span = { GridItemSpan(maxLineSpan) }) {
+                SectionHeader(
+                    text = stringResource(R.string.lines_favourites),
+                    modifier = Modifier.padding(top = Spacing.small),
+                    icon = R.drawable.ic_star,
+                )
+            }
+            items(favourites, key = { "favourite-${it.id}" }) { line ->
+                LineTile(line, onClick = { onOpen(Screen.Line(line.id)) })
+            }
+        }
         groups.forEach { group ->
             item(key = "group-${group.type}-${group.category}", span = { GridItemSpan(maxLineSpan) }) {
                 val typeName = vehicleTypeName(group.type)

@@ -54,7 +54,9 @@ class PlannerRepository(
     /**
      * Journeys from [from] to [to] leaving at or after [earliestDeparture], in
      * seconds since midnight of [date]. With [walks], walks to and from stops
-     * and between them are measured along streets. Null when no timetable is open.
+     * and between them are measured along streets. With [arriveBy], the time is
+     * instead the latest to arrive at, and the journeys are the last ones that
+     * make it. Null when no timetable is open.
      */
     suspend fun plan(
         date: LocalDate,
@@ -62,9 +64,12 @@ class PlannerRepository(
         to: Endpoint,
         earliestDeparture: Int,
         walks: WalkNetwork?,
+        arriveBy: Boolean = false,
     ): Plan? {
         val planner = planner(date, walks) ?: return null
-        return withContext(Dispatchers.Default) { planner.plan(from, to, earliestDeparture) }
+        return withContext(Dispatchers.Default) {
+            if (arriveBy) planner.planArrivingBy(from, to, earliestDeparture) else planner.plan(from, to, earliestDeparture)
+        }
     }
 
     /** Builds the network for [date] ahead of the first search, so that the search itself is quick. */
