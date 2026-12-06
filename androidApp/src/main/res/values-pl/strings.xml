@@ -221,6 +221,8 @@
     <string name="live_description">Czas na żywo</string>
 
     <string name="alerts">Komunikaty</string>
+    <string name="alerts_new_one">Nowy komunikat</string>
+    <string name="alerts_new_many">Nowe komunikaty</string>
     <string name="alerts_none">Brak komunikatów</string>
     <string name="alerts_unavailable">Nie udało się pobrać komunikatów</string>
     <string name="alert_stops">Przystanki: %1$s</string>

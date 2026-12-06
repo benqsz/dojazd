@@ -298,6 +298,7 @@ private fun ScreenContent(
                 recentPlaces = container.recentPlaces,
                 recentJourneys = container.recentJourneys,
                 live = container.live,
+                seenAlerts = container.seenAlerts,
                 onOpen = onOpen,
             )
         }

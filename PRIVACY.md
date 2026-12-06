@@ -21,6 +21,7 @@ Nothing else is sent anywhere. The map, the address search and the journey plann
 - **Favourites**: places (such as home and work), journeys and lines, until you delete them. They are written to a file outside the app only if you export them or choose a backup file yourself.
 - **Reminders to set off**, until they go off or you remove them. Each is worked out from the timetable and handed to the phone as an alarm; nothing is fetched for it.
 - **Recent journeys and recent searches**, a few of each. You can clear them, or switch history off, under Settings › History. The position of "My location" is not kept in them.
+- **Which service alerts you have been shown**, so that only a new one comes up on its own: the numbers of the last few hundred.
 - **The network log**, up to 200 requests with their times. You can clear it.
 - **The stop of each widget** on the home screen, until you remove the widget.
 - **Settings and the timetable.**

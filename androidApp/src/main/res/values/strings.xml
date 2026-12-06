@@ -224,6 +224,8 @@
     <string name="live_description">Live time</string>
 
     <string name="alerts">Service alerts</string>
+    <string name="alerts_new_one">New service alert</string>
+    <string name="alerts_new_many">New service alerts</string>
     <string name="alerts_none">No service alerts</string>
     <string name="alerts_unavailable">Service alerts could not be loaded</string>
     <string name="alert_stops">Stops: %1$s</string>

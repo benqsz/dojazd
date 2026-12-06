@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,11 +58,14 @@ import app.dojazd.data.LiveRepository
 import app.dojazd.data.PlannerRepository
 import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
+import app.dojazd.data.SeenAlertsRepository
+import app.dojazd.data.ServiceAlert
 import app.dojazd.data.TimetableRepository
 import app.dojazd.model.Line
 import app.dojazd.model.SearchText
 import app.dojazd.model.VehicleType
 import app.dojazd.provider.CityConfig
+import app.dojazd.ui.AlertCard
 import app.dojazd.ui.LoadingBox
 import app.dojazd.ui.MessageBox
 import app.dojazd.ui.Screen
@@ -85,12 +91,21 @@ fun HomeScreen(
     recentPlaces: RecentPlacesRepository,
     recentJourneys: RecentJourneysRepository,
     live: LiveRepository,
+    seenAlerts: SeenAlertsRepository,
     onOpen: (Screen) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val status by repository.status.collectAsState()
     val liveEnabled by live.enabled.collectAsState(initial = false)
     val alerts by rememberServiceAlerts(city, live, repository)
+    // The alerts the user has not been shown yet come up on their own: at once when one appears while this
+    // screen is open, otherwise the next time it is. Nothing more is fetched for it than the count above needs.
+    var seen by remember(city.id) { mutableStateOf(seenAlerts.of(city.id)) }
+    val current = (alerts as? Live.Ready)?.value
+    val newAlerts = remember(current, seen) { current?.filter { it.id !in seen }.orEmpty() }
+    if (current != null && newAlerts.isNotEmpty()) {
+        NewAlertsDialog(newAlerts, onDismiss = { seen = seenAlerts.markSeen(city.id, current.map { it.id }) })
+    }
 
     Scaffold(
         topBar = {
@@ -142,6 +157,28 @@ fun HomeScreen(
             }
         }
     }
+}
+
+/** The service alerts that have come since the user last looked, each to be opened for the rest of it. */
+@Composable
+private fun NewAlertsDialog(
+    alerts: List<ServiceAlert>,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (alerts.size == 1) R.string.alerts_new_one else R.string.alerts_new_many)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.small),
+            ) {
+                // One alone is shown whole: there is nothing else to choose from.
+                alerts.forEach { alert -> AlertCard(alert, startExpanded = alerts.size == 1) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 @Composable

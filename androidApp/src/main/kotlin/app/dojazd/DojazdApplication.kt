@@ -11,6 +11,7 @@ import app.dojazd.data.Network
 import app.dojazd.data.PlannerRepository
 import app.dojazd.data.RecentJourneysRepository
 import app.dojazd.data.RecentPlacesRepository
+import app.dojazd.data.SeenAlertsRepository
 import app.dojazd.data.TimetableRepository
 import app.dojazd.provider.CityRegistry
 import app.dojazd.reminder.Reminders
@@ -89,6 +90,9 @@ class AppContainer(
     val planner = PlannerRepository(context, timetables)
 
     val live = LiveRepository(scope, network, settings)
+
+    /** Which service alerts the user has been shown, so that only a new one comes up on its own. */
+    val seenAlerts = SeenAlertsRepository(context)
 
     /** The journeys found for the lists still open, kept for when the user comes back to them. */
     val journeySearches = JourneySearches()
